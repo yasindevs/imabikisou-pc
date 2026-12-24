@@ -8,7 +8,7 @@ part of this repository.
 
 ```sh
 imbk sns text "Imabikisou (Japan).iso" out/st_lines.tsv                  # the Japanese lines
-imbk sns layout "Imabikisou (Japan).iso" out/translation-en/layout.tsv   # page / line / cont of each line
+imbk sns layout "Imabikisou (Japan).iso" out/translation-en/layout.tsv   # page / line / cont of each line, x of placed ones
 ```
 
 In the work folder you also provide:
