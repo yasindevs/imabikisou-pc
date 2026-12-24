@@ -39,6 +39,7 @@ if not isinstance(entries,dict): p.error('Expected an object mapping stable IDs 
 TAG=re.compile(r'<[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]*)?>|\\n')
 DASH=re.compile(r'<3F:([0-9A-Fa-f]{2})[0-9A-Fa-f]*>')  # the engine draws a dash this many glyphs long
 OPTION=re.compile(r'_SEL_[0-9]{2}[A-Z]_[0-9]{4}_[0-9]{2}#')  # a menu item, not part of the running text
+ELLIPSIS=re.compile(r'\.\.\.[A-Za-z0-9\'"]')              # "...Wait": an ellipsis that opens a sentence
 LEAD=re.compile(r'(?:\\n|<[0-9A-Fa-f]{2}:[0-9A-Fa-f]*>)*')
 
 def load_advances(path, scale):
@@ -53,27 +54,40 @@ def wrap(text, x, adv, space, limit):
     def width(word):
         dashes=sum(int(n,16) for n in DASH.findall(word))*args.scale
         return dashes+sum(space if c==' ' else adv.get(c, args.scale) for c in TAG.sub('', word))
+    def pad(at, word):
+        """(spaces that still fit after x=at, whether one more is needed to move word to the next line)."""
+        k=int((limit-at)//space)
+        first=TAG.sub('',word)[:1]
+        # If the word's first letter would still fit after them, one more space is needed, which itself breaks
+        # the line and starts the next one: a one-space indent.
+        return k, adv.get(first,args.scale)<=limit-at-k*space
     lead=LEAD.match(text).group(0)
     if '\\n' in lead: x=0.0
     out=lead
-    for i,word in enumerate(text[len(lead):].split(' ')):
-        w=width(word)
+    words=text[len(lead):].split(' ')
+    marks=[]                             # (index, len(out), x) before each word that follows another on the line
+    i=0; forced=None
+    while i<len(words):
+        word=words[i]; w=width(word)
         if i or x>0:
             sep=' ' if i else ''
-            if word and x>0 and x+len(sep)*space+w>limit and w<=limit:
-                k=int((limit-x)//space)          # spaces that still fit
-                first=TAG.sub('',word)[:1]
-                if adv.get(first,args.scale)<=limit-x-k*space:
-                    # The word's first letter would still fit after them: one
-                    # more space, which itself breaks the line and starts the
-                    # next one (a one-space indent).
-                    out+=' '*(k+1); x=space
-                else:
-                    out+=' '*k; x=0.0
+            if word and x>0 and (i==forced or (x+len(sep)*space+w>limit and w<=limit)):
+                k,indent=pad(x,word)
+                if indent and i!=forced:
+                    # Break one or two words earlier if no indent is needed there.
+                    back=next(((j,n,at) for j,n,at in reversed(marks[-2:])
+                               if at>limit*0.6 and not pad(at,words[j])[1]),None)
+                    if back:
+                        forced,n,x=back; out=out[:n]; i=forced; marks=[]
+                        continue
+                out+=' '*(k+indent); x=space if indent else 0.0
+                marks=[]
             elif sep:
+                if word: marks.append((i,len(out),x))
                 out+=sep; x+=space
         out+=word; x+=w
-        if x>limit: x=w                  # an over-long word broke anyway; rough
+        if x>limit: x=w; marks=[]        # an over-long word broke anyway; rough
+        i+=1
     return out,x
 
 adv=load_advances(args.wrap,args.scale) if args.wrap else None
@@ -90,8 +104,9 @@ for key,value in entries.items():
 
 def joins(text):
     """Whether continued text needs a space before it (the Japanese original has none to copy)."""
-    first=TAG.sub('',text)[:1]
-    return bool(first) and not text.startswith((' ','\\n')) and first not in ',.;:!?)'
+    bare=TAG.sub('',text)
+    if not bare or text.startswith((' ','\\n')): return False
+    return bare[0] not in ',.;:!?)' or bool(ELLIPSIS.match(bare))
 
 out={}
 if adv:

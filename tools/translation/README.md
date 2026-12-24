@@ -27,6 +27,7 @@ python tools/translation/batches.py                      # cut the script into b
 python tools/translation/run_codex.py --codex-home DIR   # translate with the Codex CLI, stops before the quota
 python tools/translation/mark.py b0001 --by NAME         # record a batch written by hand into en/b0001.tsv
 python tools/translation/run_codex.py --codex-home DIR --review   # second pass, corrections in en/r*.tsv
+python tools/translation/harmonize.py                    # same English for repeated passages
 python tools/translation/build.py                        # story.en.tsv and the wrapped story.en.game.tsv
 python tools/translation/check.py                        # tags, IDs, font, box layout, glossary
 python tools/translation/testdisc.py --disc out/disc --out out/translation-en/disc \

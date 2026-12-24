@@ -22,6 +22,7 @@ from common import ANY_TAG, CHOICE_OPTION, JAPANESE, NAME_TAG, Work, add_args, l
 
 DASH = re.compile(r'<3F:([0-9A-Fa-f]{2})[0-9A-Fa-f]*>')
 TOKEN = re.compile(r'<[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]*)?>|\\n|.')
+ELLIPSIS = re.compile(r'\.\.\.[A-Za-z0-9\'"]')
 
 
 def load_advances(path, scale):
@@ -75,7 +76,7 @@ def word_starts(text):
         if len(token) > 1 and not DASH.fullmatch(token):
             continue
         if token != ' ':
-            if previous == ' ' and token not in ',.;:!?)':
+            if previous == ' ' and (token not in ',.;:!?)' or ELLIPSIS.match(text, match.start())):
                 starts.add(glyph)
             glyph += 1
         previous = token if len(token) == 1 else 'x'
