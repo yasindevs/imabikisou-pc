@@ -450,7 +450,10 @@ void settings() {
         if (r.clicked) a.tab = (Tab)i;
     }
     const int step = (ImGui::IsKeyPressed(ImGuiKey_GamepadR1) ? 1 : 0) - (ImGui::IsKeyPressed(ImGuiKey_GamepadL1) ? 1 : 0);
-    if (step && C.live) a.tab = (Tab)(((int)v.tab + step + (int)Tab::Count) % (int)Tab::Count);
+    if (step && C.live) {
+        a.tab = (Tab)(((int)v.tab + step + (int)Tab::Count) % (int)Tab::Count);
+        C.wantFocus = true;  // the marker follows to the new tab
+    }
     if (link("back", tr(T::Back), kLeft, C.H - 92)) a.go = Page::Home;
 
     float y = top + 160;

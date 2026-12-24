@@ -115,6 +115,10 @@ fs::path pick(HWND owner, const std::string& title, const std::vector<Filter>& f
     return result;
 }
 
+float g_dpi = 1;
+
+int frameThickness() { return GetSystemMetricsForDpi(SM_CXPADDEDBORDER, (UINT)(g_dpi * 96)) + GetSystemMetricsForDpi(SM_CYSIZEFRAME, (UINT)(g_dpi * 96)); }
+
 // --------------------------------------------------------- application -----
 
 bool systemFrench() { return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH; }
@@ -267,8 +271,8 @@ public:
         wp.length = sizeof wp;
         if (!GetWindowPlacement(hwnd, &wp)) return;
         const RECT& r = wp.rcNormalPosition;
-        v.cfg.windowW = (int)((float)(r.right - r.left) / dpi + 0.5f);
-        v.cfg.windowH = (int)((float)(r.bottom - r.top) / dpi + 0.5f);
+        v.cfg.windowW = (int)((float)(r.right - r.left - 2 * frameThickness()) / dpi + 0.5f);
+        v.cfg.windowH = (int)((float)(r.bottom - r.top - frameThickness()) / dpi + 0.5f);
         v.cfg.windowMax = IsZoomed(hwnd) != 0 || (IsIconic(hwnd) && (wp.flags & WPF_RESTORETOMAXIMIZED));
         v.cfg.save(paths_.ini);
     }
@@ -339,10 +343,7 @@ private:
 
 App* g_app = nullptr;
 HWND g_hwnd = nullptr;
-float g_dpi = 1;
 bool g_sizing = false, g_inFrame = false, g_quit = false;
-
-int frameThickness() { return GetSystemMetricsForDpi(SM_CXPADDEDBORDER, (UINT)(g_dpi * 96)) + GetSystemMetricsForDpi(SM_CYSIZEFRAME, (UINT)(g_dpi * 96)); }
 
 void startGraphics() {
     ImGui_ImplDX11_Init(gfx::device(), gfx::context());
@@ -489,7 +490,10 @@ HWND createWindow(HINSTANCE inst, int w, int h, bool visible) {
     mi.cbSize = sizeof mi;
     GetMonitorInfoW(mon, &mi);
     const RECT& a = mi.rcWork;
-    const int W = std::min((int)((float)w * g_dpi), (int)(a.right - a.left)), H = std::min((int)((float)h * g_dpi), (int)(a.bottom - a.top));
+    // w x h is what is drawn; the resize borders come on top (none above, see WM_NCCALCSIZE).
+    const int border = frameThickness();
+    const int W = std::min((int)((float)w * g_dpi) + 2 * border, (int)(a.right - a.left));
+    const int H = std::min((int)((float)h * g_dpi) + border, (int)(a.bottom - a.top));
     const HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Imabikis\u014d", WS_OVERLAPPEDWINDOW, a.left + (a.right - a.left - W) / 2,
                                       a.top + (a.bottom - a.top - H) / 2, W, H, nullptr, nullptr, inst, nullptr);
     const BOOL dark = TRUE;

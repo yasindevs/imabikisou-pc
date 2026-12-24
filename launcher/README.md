@@ -5,20 +5,25 @@ copy of the game (PS3, BLJM60042). It contains no game data.
 
 ## What it does
 
-1. **Your game**: choose your disc image (`.iso`). The launcher checks that it
-   is the supported release (`imbk verify`) and extracts it (`imbk unpack`,
-   about 9 GB, resumable) into the data folder.
-2. **Executable**: `EBOOT.BIN` is decrypted once with your own RPCS3
-   (`rpcs3.exe --decrypt`), or you can point at an already decrypted
-   `EBOOT.ELF`. It must match the supported SHA-256.
-3. **Language**: Japanese (original) or the English draft. English builds a
-   view of the extracted disc where only the main script archive is patched
-   (folder junctions and hard links, nothing copied), and patches the menu
-   labels of the executable from `lang/en/menu.tsv` (offsets only, no original
-   text).
-4. **Play**: starts `game/ImabikisoPC.exe` with the settings (VSync, mute).
-   Each language has its own profile folder, so saves and settings stay
-   separate: `profiles/<language>/gamedata`.
+1. **Your disc**: choose your decrypted disc image (`.iso`), or drop it on the
+   window. The launcher recognises it at once, checks the supported release
+   (`imbk verify`) and extracts it (`imbk unpack`, about 9.6 GB) into the data
+   folder.
+2. **Decryption**: `EBOOT.BIN` is decrypted once with your own RPCS3
+   (`rpcs3.exe --decrypt`), or you can give an already decrypted `EBOOT.ELF`.
+   It must match the supported SHA-256.
+3. **Language**: English draft or Japanese original. English builds a view of
+   the extracted disc where only the main script archive is patched (folder
+   junctions and hard links, nothing copied; needs NTFS), and patches the menu
+   labels of the program from `lang/en/menu.tsv` (offsets only, no original
+   text). Switching takes about a second.
+4. **Play**: starts `game/ImabikisoPC.exe` with the settings (full screen,
+   vertical sync, sound). Each language has its own profile folder, so saves
+   stay separate: `profiles/<language>/gamedata`.
+
+Interface in English and French (follows Windows, can be changed), with mouse,
+keyboard (arrows, Enter, Esc) or an XInput controller (A selects, B goes back,
+LB and RB change the settings tab).
 
 Without a window, for scripts and testing (uses `launcher.ini`):
 
@@ -27,27 +32,81 @@ ImabikisoLauncher.exe --install > install.log
 ImabikisoLauncher.exe --play
 ```
 
+## Installation details
+
+- **Interruptions**: every file is written as `<name>.part`, flushed, then
+  renamed. A pause, a crash or a power cut costs at most the file being copied;
+  the next run continues with it.
+- **Disk space** is checked before copying, counting what is already there.
+- **`data/install.ini`** records what was prepared, from what, and by which
+  version of each step. After an update of the launcher or of the translation,
+  only the steps that differ run again: a new translation takes a second and
+  does not need the disc image. Raise `kDiscVersion` or `kViewVersion` in
+  `installer.cpp` when a step starts producing something different.
+- **`data/disc.files`** lists the extracted files with size and CRC32.
+  Settings > Installation > Check the files compares everything and replaces
+  what is damaged.
+- An installation made by a launcher without manifest is taken over as it is.
+- One launcher at a time can work on a data folder (`data/.lock`).
+
 ## Folder layout
 
 ```
 ImabikisoLauncher.exe
 imbk.exe
-game/ImabikisoPC.exe        the port
+game/ImabikisoPC.exe        the port, with its DLLs (built separately)
 lang/en/story.tsv           English script (from translations/en)
 lang/en/menu.tsv            English menu labels
+licences/
 launcher.ini                settings (created)
-data/                       extracted disc, decrypted executable, languages (created)
+data/                       extracted disc, decrypted program, languages (created)
 profiles/<language>/        saves and game settings (created)
-logs/                       game output of the last run (created)
+logs/                       install.log, and the game's output of the last run (created)
 ```
 
 `lang/en/story.tsv` is `translations/en/story.tsv`, produced by
 `tools/export_translation.py --wrap ... --layout ...` (see
 [translations/README.md](../translations/README.md)).
 
-## Build
+## Source
+
+| File | Contents |
+|---|---|
+| `installer.*` | Settings, manifest, install steps, game process. No interface code. |
+| `ui.*` | Screens and controls. They read a `View` and fill `Actions`, nothing else. |
+| `text.*` | Every sentence, in English and French, and one explanation per error. |
+| `scene.hlsl.inc` | The background: one pixel shader for paper, burns and the main button. |
+| `gfx.*` | Direct3D 11, noise texture, image decoding, PNG capture. |
+| `main.cpp` | Window, input, dialogs, headless modes. |
+
+The background is one image: a sheet of paper, burnt away where the menus are.
+The sheet shows the disc's own artwork (`PIC1.PNG`, `PIC0.PNG`), read at run
+time from the user's image or installed disc; nothing of it is in this
+repository. Until the game is installed a blank sheet covers it, and the hole
+burning in that sheet is the progress of the installation.
+
+To look at every screen without installing anything (the second argument, an
+image or extracted disc, is optional and provides the artwork):
+
+```bat
+ImabikisoLauncher.exe --capture C:\temp\screens "D:\Imabikisou.iso"
+```
+
+These pictures contain the game's artwork: do not commit them.
+
+## Build and package
 
 Part of the top-level CMake project on Windows (target `ImabikisoLauncher`).
-UI: [Dear ImGui](https://github.com/ocornut/imgui) 1.91.9 (MIT) on Direct3D 11,
-in `third_party/imgui`. The static C runtime is used, so no Visual C++
-redistributable is needed for the launcher and `imbk.exe`.
+UI library: [Dear ImGui](https://github.com/ocornut/imgui) 1.91.9 (MIT) on
+Direct3D 11, in `third_party/imgui`. Font: EB Garamond (SIL OFL), embedded.
+The static C runtime is used, so no Visual C++ redistributable is needed for
+the launcher and `imbk.exe`.
+
+```bat
+cmake --build build --target launcher_package
+```
+
+assembles `build/dist/ImabikisoPC` and a zip with the launcher, `imbk.exe`, the
+translation and the licences. `cmake/package_launcher.cmake` works from a list
+of allowed files and also looks inside them; anything else, or anything that
+looks like game data, stops it. The port itself is not included.
