@@ -5,7 +5,7 @@ Each batch goes to `codex exec` with the private style sheet (glossary.md) and t
 back missing or damaged are asked again, up to twice. The state file is updated after every batch, so the run can
 be stopped and started again at any time.
 
---review is a second pass over batches Codex already translated: it gets the Japanese with the English and sends
+--review is a second pass over translated batches (Codex's by default, others with --by): it gets the Japanese with the English and sends
 back only the lines it corrects, which are written to en/r<batch>.tsv (merged after, so they win).
 """
 import argparse
@@ -46,7 +46,8 @@ p.add_argument('--jobs', type=int, default=3)
 p.add_argument('--max-batches', type=int, default=1000)
 p.add_argument('--from-batch', default='b0001')
 p.add_argument('--stop-weekly', type=float, default=85, help='stop when this percentage of the weekly quota is used')
-p.add_argument('--review', action='store_true', help='second pass over batches translated by Codex')
+p.add_argument('--review', action='store_true', help='second pass over translated batches')
+p.add_argument('--by', default='codex', help='with --review: whose batches, as recorded in state.json (comma list)')
 p.add_argument('--quota', action='store_true', help='only print the quota and exit')
 a = p.parse_args()
 work = Work(a.work, a.lines)
@@ -208,7 +209,7 @@ if a.quota:
     print(quota())
     sys.exit(0)
 if a.review:
-    wanted = lambda b: b['status'] in ('done', 'partial') and b.get('by') == 'codex' and not b.get('reviewed')
+    wanted = lambda b: b['status'] in ('done', 'partial') and b.get('by') in a.by.split(',') and not b.get('reviewed')
 else:
     wanted = lambda b: b['status'] in ('todo', 'failed')
 pending = [b for b in work.state()['batches'] if wanted(b) and b['name'] >= a.from_batch][:a.max_batches]
