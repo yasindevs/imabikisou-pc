@@ -40,7 +40,7 @@ Do not run commands or read files: everything you need is here."""
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 add_args(p)
 p.add_argument('--codex-home', required=True, help='CODEX_HOME of the account to use')
-p.add_argument('--model', default='gpt-6.3-astra')
+p.add_argument('--model', default='gpt-6.2-sol')
 p.add_argument('--effort', default='low')
 p.add_argument('--jobs', type=int, default=3)
 p.add_argument('--max-batches', type=int, default=1000)
@@ -164,7 +164,7 @@ def run(batch):
             entry['status'] = 'failed'
         else:
             write_tsv(work.en / f'{name}.tsv', [(k, good[k]) for k, _ in lines if k in good])
-            entry.update(status='done' if not todo else 'partial', by='codex', problems=len(todo))
+            entry.update(status='done' if not todo else 'partial', by='codex', model=a.model, problems=len(todo))
         work.save_state(state)
         print(f'{name}: {entry["status"]}, {len(good)}/{len(lines)} lines, {len(todo)} to fix', flush=True)
 
@@ -199,7 +199,7 @@ def review(batch):
             write_tsv(work.en / f'r{name}.tsv', fixes)
         state = work.state()
         entry = next(b for b in state['batches'] if b['name'] == name)
-        entry.update(reviewed=True, review_by='codex', corrections=len(fixes))
+        entry.update(reviewed=True, review_by='codex', review_model=a.model, corrections=len(fixes))
         work.save_state(state)
         print(f'{name}: reviewed, {len(fixes)} corrections, {refused} refused', flush=True)
 
