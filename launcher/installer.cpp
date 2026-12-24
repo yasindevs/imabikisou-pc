@@ -194,6 +194,7 @@ Config Config::load(const fs::path& file) {
         else if (k == "ui_language" && (v == "auto" || v == "fr" || v == "en")) c.uiLanguage = v;
         else if (k == "vsync") c.vsync = v == "1";
         else if (k == "mute") c.mute = v == "1";
+        else if (k == "subtitles") c.subtitles = v != "0";
         else if (k == "fullscreen") c.fullscreen = v == "1";
         else if (k == "window") {
             int w = 0, h = 0, m = 0;
@@ -216,6 +217,7 @@ bool Config::save(const fs::path& file) const {
         << "ui_language=" << uiLanguage << "\n"
         << "vsync=" << (vsync ? 1 : 0) << "\n"
         << "mute=" << (mute ? 1 : 0) << "\n"
+        << "subtitles=" << (subtitles ? 1 : 0) << "\n"
         << "fullscreen=" << (fullscreen ? 1 : 0) << "\n";
     if (windowW) out << "window=" << windowW << "," << windowH << "," << (windowMax ? 1 : 0) << "\n";
     return writeAtomic(file, out.str());
@@ -335,14 +337,6 @@ Folder inspectFolder(const fs::path& dir) {
     if (startsWith(dir / "install.ini", kManifestHeader) || startsWith(dir / "disc.files", std::string(kListHeader) + kTitleId) ||
         fs::exists(dir / "disc" / ".imbk-complete", ec))
         return Folder::Ours;
-    // An older launcher that was interrupted left part of the disc and no marker.
-    try {
-        const fs::path sfo = dir / "disc" / "PS3_GAME" / "PARAM.SFO";
-        if (fs::exists(sfo, ec) && fs::file_size(sfo) < (1u << 20) &&
-            imbk::parseSfo(imbk::Slice::wholeFile(sfo).readAll()).at("TITLE_ID") == kTitleId)
-            return Folder::Ours;
-    } catch (const std::exception&) {
-    }
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         const auto name = it->path().filename();
         if (!sameName(name, L"desktop.ini") && !sameName(name, L"Thumbs.db") && !sameName(name, L".imbk-lock")) return Folder::Other;
@@ -365,6 +359,11 @@ static std::string langSource(const Paths& p, const std::string& l) {
 }
 
 static const fs::path kPatched = fs::path("PS3_GAME") / "USRDIR" / "data" / "chunk" / "residentchunk.afs";
+
+// Video subtitles: the port shows them when it finds this file in the folder it
+// plays from. Optional, and never in the extracted disc itself, which is what
+// the Japanese version plays from.
+static const wchar_t kSubtitles[] = L"imbk-movies.tsv";
 
 // Whether `rel` is one of the folders on the way to the patched archive.
 static bool leadsToPatched(const fs::path& rel) {
@@ -407,7 +406,8 @@ static bool langCurrent(const Paths& p, const Config& c, const Manifest& m, bool
         !matches("source", langSource(p, c.language)) || !matches("archive_size", std::to_string(archive)) ||
         !matches("program", cachedSha(p.langElf(c, c.language))) || !fs::exists(disc / "PS3_GAME" / "PARAM.SFO", ec))
         return false;
-    return !thorough || (matches("archive", sha256File(disc / kPatched)) && viewIntact(p.disc(c), disc));
+    return !thorough || (matches("archive", sha256File(disc / kPatched)) && viewIntact(p.disc(c), disc) &&
+                         sha256File(p.langDir / c.language / "movies.tsv") == sha256File(disc / kSubtitles));  // both may be missing
 }
 
 static bool discCurrent(const Paths& p, const Config& c, const Manifest& m) {
@@ -485,15 +485,14 @@ Space querySpace(const Paths& p, const Config& c, const DiscInfo& disc) {
     constexpr std::uint64_t kMargin = 256ull << 20;
     std::uint64_t have = 0;
     const auto total = disc.bytes ? disc.bytes : kDiscBytes;
-    const auto files = readFileList(p.fileList(c));
-    for (const auto& f : files)
-        if (sameSize(p.disc(c) / fromU8(f.name), f.size)) have += f.size;
-    if (files.empty() && legacyDisc(p.disc(c))) have = total;
-    // A file whose copy was interrupted is started again: its space comes back.
     std::error_code ec;
     for (fs::recursive_directory_iterator it(p.disc(c), ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
-        if (it->path().extension() == ".part" && it->is_regular_file(e2)) sp.free += it->file_size(e2);
+        if (!it->is_regular_file(e2)) continue;
+        const auto size = it->file_size(e2);
+        if (e2) continue;
+        // A file whose copy was interrupted is started again: its space comes back.
+        (it->path().extension() == ".part" ? sp.free : have) += size;
     }
     sp.needed = (total > have ? total - have : 0) + kMargin;
     wchar_t root[MAX_PATH * 2];
@@ -545,14 +544,15 @@ void State::addLog(const std::string& line) {
 static std::wstring quote(const fs::path& p) { return L"\"" + p.wstring() + L"\""; }
 
 // Only one launcher at a time may change (or play from) a data folder. The
-// game inherits the handle, so the folder stays locked as long as it runs,
-// even when the launcher is closed meanwhile.
+// game and the tools inherit the handle, so the folder stays locked as long as
+// one of them runs, even when the launcher is closed meanwhile.
 class DataLock {
 public:
     explicit DataLock(const fs::path& dataDir) {
         const fs::path f = dataDir / ".imbk-lock";
-        h_ = CreateFileW(f.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-                         FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+        h_ = CreateFileW(f.c_str(), GENERIC_WRITE, 0, &sa, OPEN_ALWAYS,
+                         FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (h_ != INVALID_HANDLE_VALUE) return;
         const DWORD e = GetLastError();
         if (e == ERROR_SHARING_VIOLATION || (e == ERROR_ACCESS_DENIED && fs::exists(f)))
@@ -849,6 +849,7 @@ static void applyMenu(const fs::path& tsv, const fs::path& elfIn, const fs::path
         std::fill(data.begin() + off, data.begin() + off + size, '\0');
         std::copy(text.begin(), text.end(), data.begin() + off);
     }
+    if (m.bad()) fail(Err::LangFiles, "Cannot read " + u8(tsv), u8(tsv));
     if (!writeAtomic(elfOut, std::string(data.begin(), data.end())))
         fail(Err::NotWritable, "Cannot write " + u8(elfOut), u8(elfOut.parent_path()));
 }
@@ -882,6 +883,11 @@ static void stepLanguage(const Paths& p, const Config& c, State& s, Manifest& m)
     if (rc == kNotStarted) fail(Err::NoTool, "imbk.exe does not start.", u8(p.imbk));
     if (rc != 0) fail(Err::Patch, "Applying the translation failed (see the log).");
     applyMenu(p.langDir / l / "menu.tsv", p.elf(c), p.langElf(c, l));
+    if (std::ifstream movies(p.langDir / l / "movies.tsv", std::ios::binary); movies) {
+        const fs::path out = p.langDisc(c, l) / kSubtitles;
+        if (!writeAtomic(out, std::string(std::istreambuf_iterator<char>(movies), {})))
+            fail(Err::NotWritable, "Cannot write " + u8(out), u8(out.parent_path()));
+    }
     const std::string k = "lang." + l + ".";
     m.kv[k + "version"] = std::to_string(kViewVersion);
     m.kv[k + "folder"] = u8(c.dataDir);
@@ -937,8 +943,10 @@ static void openLog(const Paths& p, State& s) {
     std::ofstream(s.logFile, std::ios::binary | std::ios::trunc);
 }
 
-static void checkFolder(const Config& c) {
-    if (inspectFolder(c.dataDir) == Folder::Other)
+static void checkFolder(const Paths& p, const Config& c) {
+    std::error_code ec;
+    // The launcher's own folder has a lang/ too: the shipped translations.
+    if (inspectFolder(c.dataDir) == Folder::Other || fs::equivalent(c.dataDir, p.base, ec))
         fail(Err::OtherFolder, u8(c.dataDir) + " holds other files. Choose an empty folder.", u8(c.dataDir));
 }
 
@@ -949,7 +957,7 @@ bool startInstall(const Paths& p, const Config& c, State& s, bool recheck) {
         openLog(p, s);
         std::error_code ec;
         if (!fs::exists(p.imbk, ec)) fail(Err::NoTool, "imbk.exe is missing next to the launcher.", u8(p.imbk));
-        checkFolder(c);
+        checkFolder(p, c);
         fs::create_directories(c.dataDir, ec);
         if (ec) fail(Err::NotWritable, "Cannot create " + u8(c.dataDir), u8(c.dataDir));
         const DataLock lock(c.dataDir);
@@ -984,7 +992,7 @@ static std::wstring environmentWith(const std::map<std::wstring, std::wstring>& 
         FreeEnvironmentStringsW(block);
     }
     // Test hooks must never leak into normal play.
-    for (const wchar_t* k : {L"PAD_SCRIPT", L"PAD_FILE", L"LD_FRAME_DUMP", L"AUDIO_WAV"}) env.erase(k);
+    for (const wchar_t* k : {L"PAD_SCRIPT", L"PAD_FILE", L"LD_FRAME_DUMP", L"AUDIO_WAV", L"IMBK_SUBTITLES"}) env.erase(k);
     for (const auto& [k, v] : set) env[k] = v;
     std::wstring out;
     for (const auto& [k, v] : env) out += k + L"=" + v + L'\0';
@@ -1067,7 +1075,7 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
         const fs::path profile = p.profiles / c.language;
         fs::create_directories(profile);
         fs::create_directories(p.logs);
-        const std::wstring env = environmentWith({
+        std::map<std::wstring, std::wstring> settings{
             {L"PS3_VFS_ROOT", vfs.wstring()},
             {L"PS3_TITLE", ja ? L"Imabikiso PC" : L"Imabikiso PC - English draft"},
             {L"PS3_ENTER_BUTTON", L"circle"},
@@ -1080,7 +1088,9 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
             {L"SPU_HOST_PRIORITY", L"1"},
             // Crash / hang reports (minidumps) go next to the game logs.
             {L"IMBK_DUMP_DIR", p.logs.wstring()},
-        });
+        };
+        if (!c.subtitles) settings[L"IMBK_SUBTITLES"] = L"0";
+        const std::wstring env = environmentWith(settings);
         SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
         const auto openLogFile = [&](const char* name) {
             const HANDLE h = CreateFileW((p.logs / name).c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS,
@@ -1089,7 +1099,6 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
         };
         const HANDLE out = openLogFile("game.out.txt"), err = openLogFile("game.err.txt");
         // The game gets its logs and the folder's lock, and no other handle of ours.
-        SetHandleInformation(lock.handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
         std::vector<HANDLE> inherit{lock.handle()};
         for (const HANDLE h : {out, err}) if (h) inherit.push_back(h);
         SIZE_T size = 0;

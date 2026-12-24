@@ -25,6 +25,7 @@ struct Config {
     std::string uiLanguage = "auto"; // launcher: "auto" (follows Windows), "fr" or "en"
     bool vsync = false;
     bool mute = false;
+    bool subtitles = true; // in the game's videos, translated versions only
     bool fullscreen = false;
     int windowW = 0, windowH = 0; // launcher window, in 96-dpi units; 0 = default
     bool windowMax = false;
@@ -38,7 +39,7 @@ struct Paths {
     fs::path base;      // launcher folder
     fs::path imbk;      // base/imbk.exe
     fs::path game;      // base/game/ImabikisoPC.exe
-    fs::path langDir;   // base/lang (story.tsv / menu.tsv per language)
+    fs::path langDir;   // base/lang (story.tsv, menu.tsv and optionally movies.tsv per language)
     fs::path ini;       // base/launcher.ini
     fs::path profiles;  // base/profiles/<language>: working dir, saves in gamedata/
     fs::path logs;      // base/logs

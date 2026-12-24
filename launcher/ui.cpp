@@ -289,7 +289,8 @@ void setup() {
     };
     // The disc image
     row(T::DiscTitle);
-    const bool copied = v.status.copied(), disc = copied || (v.disc.err == Err::None && !v.discReading);
+    // A check that could not start for lack of the image needs it after all.
+    const bool copied = v.status.copied() && !v.recheck, disc = copied || (v.disc.err == Err::None && !v.discReading);
     if (copied) {
         checkMark(col, y + 25, 13, kTeal);
         say(F.note, col + 22, y + 21, kText, tr(T::DiscCopied));
@@ -334,7 +335,7 @@ void setup() {
     y += gap;
 
     const bool ready = disc && decrypt && space && !v.busy;
-    if (slab(tr(v.resumable ? T::Resume : T::Install), kLeft, y + 10, 260, 70, ready)) a.install = true;
+    if (slab(tr(v.resumable ? T::Resume : T::Install), kLeft, y + 10, 260, 70, ready)) (v.recheck ? a.recheck : a.install) = true;
     if (!ready && (disc || !v.discReading))
         say(F.note, kLeft + 290, y + 34, kSoft, tr(!disc ? T::NeedDisc : !decrypt ? T::NeedDecrypt : T::NeedSpace), 320);
 
@@ -481,6 +482,8 @@ void settings() {
         if (vs >= 0) { v.cfg.vsync = vs == 0; a.configChanged = true; }
         const int snd = pick("sound", row(tr(T::Sound), nullptr, 66), {tr(T::SoundOn), tr(T::SoundOff)}, v.cfg.mute);
         if (snd >= 0) { v.cfg.mute = snd == 1; a.configChanged = true; }
+        const int sub = pick("subtitles", row(tr(T::Subtitles), tr(T::SubtitlesHint), 88), onOff, v.cfg.subtitles ? 0 : 1);
+        if (sub >= 0) { v.cfg.subtitles = sub == 0; a.configChanged = true; }
         const char* codes[] = {"auto", "en", "fr"};
         const float at = row(tr(T::LauncherLanguage), nullptr, 100);
         const std::vector<std::string> langs = {tr(T::Automatic), "English", "Fran\u00e7ais"};

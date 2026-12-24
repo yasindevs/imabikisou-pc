@@ -401,6 +401,10 @@ int cmdUnpack(const Game& game, const fs::path& outDir, const UnpackOptions& opt
         const auto dst = outDir / fs::path(name);
         auto before = done;
         fs::create_directories(dst.parent_path());
+        // Files are replaced here: never through a link to another place.
+        for (auto dir = fs::path(name).parent_path(); !dir.empty(); dir = dir.parent_path())
+            if (!fs::is_directory(fs::symlink_status(outDir / dir)))
+                throw std::runtime_error((outDir / dir).string() + " is a link to another folder");
         fs::remove(fs::path(dst).concat(".part")); // left by an interrupted run
         // A file under its final name is complete (see Slice::copyTo), so its size is enough to resume.
         bool upToDate = fs::exists(dst) && fs::file_size(dst) == src.size();

@@ -16,9 +16,12 @@ copy of the game (PS3, BLJM60042). It contains no game data.
    the extracted disc where only the main script archive is patched (folder
    junctions and hard links, nothing copied; needs NTFS), and patches the menu
    labels of the program from `lang/en/menu.tsv` (offsets only, no original
-   text). Switching takes about a second.
+   text). Switching takes about a second. `lang/en/movies.tsv`, if present, is
+   copied into that view as `imbk-movies.tsv`: the port shows it as subtitles in
+   the videos. It never goes into the extracted disc, so the Japanese version
+   stays without subtitles.
 4. **Play**: starts `game/ImabikisoPC.exe` with the settings (full screen,
-   vertical sync, sound). Each language has its own profile folder, so saves
+   vertical sync, sound, video subtitles). Each language has its own profile folder, so saves
    stay separate: `profiles/<language>/gamedata`.
 
 Interface in English and French (follows Windows, can be changed), with mouse,
@@ -70,6 +73,7 @@ imbk.exe
 game/ImabikisoPC.exe        the port, with its DLLs (built separately)
 lang/en/story.tsv           English script (from translations/en)
 lang/en/menu.tsv            English menu labels
+lang/en/movies.tsv          English video subtitles (optional)
 licences/
 launcher.ini                settings (created)
 data/                       extracted disc, decrypted program, languages (created)

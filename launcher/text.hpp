@@ -82,6 +82,8 @@ namespace launcher {
     X(Sound, "Sound", "Son")                                                                                          \
     X(SoundOn, "On", "Activé")                                                                                        \
     X(SoundOff, "Muted", "Coupé")                                                                                     \
+    X(Subtitles, "Video subtitles", "Sous-titres des vidéos")                                                         \
+    X(SubtitlesHint, "English version only.", "Version anglaise seulement.")                                          \
     X(LauncherLanguage, "Launcher language", "Langue du lanceur")                                                     \
     X(Automatic, "Automatic", "Automatique")                                                                          \
     X(Keyboard, "Keyboard", "Clavier")                                                                                \
