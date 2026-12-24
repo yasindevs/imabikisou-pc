@@ -85,6 +85,7 @@ struct Line {
     // instructions met since the previous text in file order (inside or
     // outside any line): Continue = right after the previous text.
     enum class Break : std::uint8_t { Continue, Line, Page } brk = Break::Page;
+    int x = -1; // where a text_pos put the line on screen (pixels from the left), -1: in the text box
 };
 
 class Script {

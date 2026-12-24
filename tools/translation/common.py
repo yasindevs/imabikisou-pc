@@ -41,7 +41,10 @@ class Work:
         self.en = self.root / 'en'
         self.state_path = self.root / 'state.json'
         self.source = read_tsv(lines)
-        self.layout = dict(read_tsv(self.root / 'layout.tsv'))
+        layout = read_tsv(self.root / 'layout.tsv')
+        self.layout = {k: v.split('\t')[0] for k, v in layout}
+        # lines a script instruction places on screen: id -> x in pixels
+        self.positions = {k: int(v.split('\t')[1]) for k, v in layout if '\t' in v}
 
     def state(self):
         return json.loads(self.state_path.read_text(encoding='utf-8'))

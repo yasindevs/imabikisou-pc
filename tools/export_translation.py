@@ -13,6 +13,8 @@ the native port once with FONT_ADV_DUMP=1 and keep the
 starts: on a new page, a new line, or right after the previous text. Without
 it every entry is assumed to start a line. Text that continues a line gets the
 joining space Japanese does not have; choice menu items are laid out alone.
+A third column is the screen x of a line a script instruction places by itself
+(centred Japanese sentences): it has that much less room on its first line.
 """
 import argparse
 import json
@@ -32,6 +34,7 @@ p.add_argument('--scale',type=float,default=48.0,help='dialogue font pixel scale
 # 1022-1023 px.
 p.add_argument('--space-width',type=float,default=None,help='width of a space in px (default scale/2)')
 p.add_argument('--line-width',type=float,default=1022.5,help='usable line width in px (default 1022.5)')
+p.add_argument('--box-left',type=float,default=128,help='screen x where the text box starts (default 128)')
 args=p.parse_args()
 entries=json.loads(args.input.read_text(encoding='utf-8'))
 if not isinstance(entries,dict): p.error('Expected an object mapping stable IDs to text.')
@@ -63,6 +66,7 @@ def wrap(text, x, adv, space, limit):
         return k, adv.get(first,args.scale)<=limit-at-k*space
     lead=LEAD.match(text).group(0)
     if '\\n' in lead: x=0.0
+    x+=sum(int(n,16) for n in DASH.findall(lead.split('\\n')[-1]))*args.scale  # a dash that opens the line
     out=lead
     words=text[len(lead):].split(' ')
     marks=[]                             # (index, len(out), x) before each word that follows another on the line
@@ -92,11 +96,12 @@ def wrap(text, x, adv, space, limit):
 
 adv=load_advances(args.wrap,args.scale) if args.wrap else None
 space=args.space_width if args.space_width is not None else args.scale/2
-order=[]; breaks={}
+order=[]; breaks={}; placed={}
 if args.layout:
     for line in args.layout.read_text(encoding='utf-8').splitlines():
         if '\t' in line:
-            k,b=line.split('\t',1); order.append(k); breaks[k]=b.strip()
+            k,b,*pos=line.split('\t'); order.append(k); breaks[k]=b.strip()
+            if pos: placed[k]=int(pos[0])
 for key,value in entries.items():
     if not isinstance(key,str) or not isinstance(value,str): p.error('IDs and text must be strings.')
     if not key or key.startswith('#') or any(c in key for c in '\r\n\t'): p.error('Invalid script ID.')
@@ -121,7 +126,9 @@ if adv:
             continue
         if key in out: continue
         text=entries[key]; x=0.0
-        if not option and breaks.get(key)=='cont' and prev:
+        if key in placed:
+            x=max(0.0,placed[key]-args.box_left)  # less room than in the text box
+        elif not option and breaks.get(key)=='cont' and prev:
             x=end[prev]
             if x>0 and joins(text): text=' '+text
         out[key],end[key]=wrap(text,x,adv,space,args.line_width)

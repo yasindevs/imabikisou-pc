@@ -3,7 +3,7 @@
 
 Errors (exit status 1): unknown or repeated IDs, damaged tags, leftover Japanese, characters the dialogue font
 cannot show (U+2605 is also a command to the engine), words the box would cut in two.
-Warnings: missing IDs, pages taller than the box, glossary drift.
+Warnings: missing IDs, pages taller than the box, glossary drift, placed (centred) lines too long for one row.
 
 The glossary terms are a private file, terms.tsv in the work folder. One rule per line, tab separated:
     <text in the Japanese source> <TAB> <regular expression the English of that page must match>
@@ -105,6 +105,7 @@ def main():
     parser.add_argument('--terms', help='glossary rules (default: terms.tsv in the work folder)')
     parser.add_argument('--scale', type=float, default=48.0)
     parser.add_argument('--line-width', type=float, default=1022.5)
+    parser.add_argument('--box-left', type=float, default=128, help='screen x where the text box starts')
     parser.add_argument('--page-lines', type=int, default=10, help='lines the box can show')
     parser.add_argument('--report', help='write every finding here (default: check.txt in the work folder)')
     args = parser.parse_args()
@@ -159,10 +160,16 @@ def main():
             if key not in game:
                 x = 0.0
                 continue
-            if work.layout.get(key) != 'cont' or CHOICE_OPTION.search(key):
+            placed = key in work.positions
+            if placed:
+                x = max(0.0, work.positions[key] - args.box_left)
+                height += 1
+            elif work.layout.get(key) != 'cont' or CHOICE_OPTION.search(key):
                 x = 0.0
                 height += 1
             x, added, cuts = box.walk(game[key], x, word_starts(spelled.get(key, game[key])))
+            if placed and added:
+                warnings['placed line wraps (shorten it)'].append(key)
             height += added
             for cut in cuts:
                 errors['word cut by the box'].append(f'{key}: ...{cut}...')
