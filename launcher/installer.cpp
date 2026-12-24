@@ -1002,32 +1002,35 @@ static std::wstring environmentWith(const std::map<std::wstring, std::wstring>& 
     return out;
 }
 
+// The runtime's picture window (class ps3recomp_null or ps3recomp_d3d12), or with
+// `any` whatever the game shows, a message box for example.
+static HWND gameWindow(DWORD pid, bool any = false) {
+    struct Find { DWORD pid; bool any; HWND found; } f{pid, any, nullptr};
+    EnumWindows([](HWND h, LPARAM l) -> BOOL {
+        auto& f = *(Find*)l;
+        DWORD pid = 0;
+        wchar_t cls[64] = L"";
+        GetWindowThreadProcessId(h, &pid);
+        if (pid != f.pid || !IsWindowVisible(h)) return TRUE;
+        GetClassNameW(h, cls, 64);
+        if (!f.any && wcsncmp(cls, L"ps3recomp", 9) != 0) return TRUE;
+        f.found = h;
+        return FALSE;
+    }, (LPARAM)&f);
+    return f.found;
+}
+
 // The port opens a fixed 1280x720 window and scales its picture to the window
 // size, so full screen is done from here: no border, as large as the screen
 // allows in 16:9, over a black backdrop when the screen has another shape.
 class FullScreen {
 public:
-    explicit FullScreen(DWORD pid) : pid_(pid) {}
     ~FullScreen() { if (backdrop_) DestroyWindow(backdrop_); }
 
-    // Called until it returns true.
-    bool apply() {
-        struct Find { DWORD pid; HWND found; } f{pid_, nullptr};
-        EnumWindows([](HWND h, LPARAM l) -> BOOL {
-            auto& f = *(Find*)l;
-            DWORD pid = 0;
-            wchar_t cls[64] = L"";
-            GetWindowThreadProcessId(h, &pid);
-            GetClassNameW(h, cls, 64);
-            // The runtime's picture window (ps3recomp_null or _d3d12), not a message box or a console.
-            if (pid != f.pid || !IsWindowVisible(h) || wcsncmp(cls, L"ps3recomp", 9) != 0) return TRUE;
-            f.found = h;
-            return FALSE;
-        }, (LPARAM)&f);
-        if (!f.found) return false;
+    void apply(HWND game) {
         MONITORINFO mi{};
         mi.cbSize = sizeof mi;
-        GetMonitorInfoW(MonitorFromWindow(f.found, MONITOR_DEFAULTTONEAREST), &mi);
+        GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST), &mi);
         const RECT& r = mi.rcMonitor;
         const int W = r.right - r.left, H = r.bottom - r.top;
         const int w = std::min(W, H * 16 / 9), h = std::min(H, W * 9 / 16);
@@ -1045,15 +1048,13 @@ public:
                                         nullptr, nullptr, wc.hInstance, nullptr);
             if (backdrop_) ShowWindow(backdrop_, SW_SHOWNOACTIVATE);
         }
-        SetWindowLongPtrW(f.found, GWL_STYLE,
-                          (GetWindowLongPtrW(f.found, GWL_STYLE) & ~(LONG_PTR)WS_OVERLAPPEDWINDOW) | WS_POPUP);
-        SetWindowPos(f.found, HWND_TOP, r.left + (W - w) / 2, r.top + (H - h) / 2, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-        SetForegroundWindow(f.found);
-        return true;
+        SetWindowLongPtrW(game, GWL_STYLE,
+                          (GetWindowLongPtrW(game, GWL_STYLE) & ~(LONG_PTR)WS_OVERLAPPEDWINDOW) | WS_POPUP);
+        SetWindowPos(game, HWND_TOP, r.left + (W - w) / 2, r.top + (H - h) / 2, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        SetForegroundWindow(game);
     }
 
 private:
-    DWORD pid_;
     HWND backdrop_ = nullptr;
 };
 
@@ -1129,15 +1130,33 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
         if (!ok) fail(Err::GameStart, "Cannot start game\\ImabikisoPC.exe (Windows error " + std::to_string(why) + ")", std::to_string(why));
         CloseHandle(pi.hThread);
         {
-            FullScreen fullScreen(pi.dwProcessId);
-            bool pending = c.fullscreen;
+            FullScreen fullScreen;
+            HWND window = nullptr;
+            ULONGLONG gone = 0;
+            bool opened = false;
             // Also serves the messages of the backdrop window.
             for (;;) {
-                const DWORD w = MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, pending ? 50 : INFINITE, QS_ALLINPUT);
+                const DWORD w = MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, opened ? 250 : 50, QS_ALLINPUT);
                 if (w == WAIT_OBJECT_0 || w == WAIT_FAILED) break;
                 MSG msg;
                 while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
-                if (pending && fullScreen.apply()) pending = false;
+                DWORD owner = 0;
+                if (window && GetWindowThreadProcessId(window, &owner) && owner == pi.dwProcessId) continue;
+                window = gameWindow(pi.dwProcessId);
+                if (window) {
+                    if (!opened && c.fullscreen) fullScreen.apply(window);
+                    opened = true;
+                    gone = 0;
+                } else if (opened && !gameWindow(pi.dwProcessId, true)) {
+                    // Closing the port's window (or Esc) stops the picture, but the
+                    // program can go on unseen for ever: end it.
+                    if (!gone) gone = GetTickCount64();
+                    else if (GetTickCount64() - gone > 1500) {
+                        s.addLog("The game's window was closed; ending its process.");
+                        TerminateProcess(pi.hProcess, 0);
+                        break;
+                    }
+                }
             }
         }
         WaitForSingleObject(pi.hProcess, INFINITE);

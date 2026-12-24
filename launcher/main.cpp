@@ -557,6 +557,7 @@ int run(HINSTANCE inst) {
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         for (HWND other = nullptr; (other = FindWindowExW(nullptr, other, L"ImabikisoLauncher", nullptr)) != nullptr;) {
             if (GetPropW(other, kFolderProp) != (HANDLE)folder) continue;
+            if (!IsWindowVisible(other)) ShowWindow(other, SW_SHOW);  // closed while the game runs
             if (IsIconic(other)) ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
             return 0;
@@ -576,27 +577,43 @@ int run(HINSTANCE inst) {
     frame();  // no white flash
     ShowWindow(g_hwnd, c.windowMax ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT);
 
-    while (!g_quit) {
-        // Sixty frames a second in front, fewer behind other windows, and
-        // next to nothing while the game needs the machine.
-        const bool front = GetForegroundWindow() == g_hwnd;
-        if (IsIconic(g_hwnd)) MsgWaitForMultipleObjects(0, nullptr, FALSE, app.working() || app.playing() ? 250 : 1000, QS_ALLINPUT);
-        else if (app.playing() && !ui::animating()) MsgWaitForMultipleObjects(0, nullptr, FALSE, 500, QS_ALLINPUT);
-        else if (!front) MsgWaitForMultipleObjects(0, nullptr, FALSE, 40, QS_ALLINPUT);
+    const auto pump = [] {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
             if (msg.message == WM_QUIT) g_quit = true;
         }
-        if (g_quit) break;
+    };
+    for (;;) {
+        if (g_quit) {
+            if (!app.playing()) break;
+            // Closed while the game runs: stay unseen until it ends, to look after
+            // its process and the black surround of the full screen. Starting the
+            // launcher again shows this window.
+            ShowWindow(g_hwnd, SW_HIDE);
+            while (app.playing() && !IsWindowVisible(g_hwnd)) {
+                MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
+                pump();
+                app.update();
+            }
+            if (!IsWindowVisible(g_hwnd) || !g_renderer) break;
+            g_quit = false;
+        }
+        // Sixty frames a second in front, fewer behind other windows, and
+        // next to nothing while the game needs the machine.
+        const bool front = GetForegroundWindow() == g_hwnd;
+        if (IsIconic(g_hwnd)) MsgWaitForMultipleObjects(0, nullptr, FALSE, app.working() || app.playing() ? 250 : 1000, QS_ALLINPUT);
+        else if (app.playing() && !ui::animating()) MsgWaitForMultipleObjects(0, nullptr, FALSE, 500, QS_ALLINPUT);
+        else if (!front) MsgWaitForMultipleObjects(0, nullptr, FALSE, 40, QS_ALLINPUT);
+        pump();
+        if (g_quit) continue;
         if (IsIconic(g_hwnd)) app.update();
         else frame();
     }
     app.rememberWindow(g_hwnd, g_dpi);
     // Closing the process ends the installer's child processes (job object);
-    // the installation resumes next time. A running game is left alone and
-    // keeps the data folder locked (see DataLock).
+    // the installation resumes next time.
     g_app = nullptr;
     ShowWindow(g_hwnd, SW_HIDE);
     if (g_renderer) ImGui_ImplDX11_Shutdown();

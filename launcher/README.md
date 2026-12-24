@@ -60,7 +60,10 @@ ImabikisoLauncher.exe --play
   extracted disc, files are still the disc's own, the patched archive has its
   checksum. If not, it is rebuilt, which takes a second.
 - One launcher at a time can work on a data folder (`data/.imbk-lock`). The
-  game inherits that lock, so it holds even if the launcher is closed first.
+  game inherits that lock, so it holds even if the launcher is ended first.
+- Closing the launcher while the game runs only hides it: it leaves with the
+  game, and starting it again shows it. When the game's window is closed and its
+  process goes on regardless, the launcher ends it.
 - Full screen is applied from outside to the runtime's window, found by its
   class name (`ps3recomp...`): if the runtime renames it, change `FullScreen`
   in `installer.cpp` too.
