@@ -48,6 +48,7 @@ private:
 };
 
 // Forces a finished file's contents to the disk (no-op where unsupported).
+// Throws when Windows reports that the data could not be written.
 void flushToDisk(const std::filesystem::path& file);
 // Atomically renames `from` over `to`. Waits out short locks by antivirus or indexing software.
 void replaceFile(const std::filesystem::path& from, const std::filesystem::path& to);

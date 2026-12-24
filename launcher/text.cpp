@@ -36,18 +36,30 @@ Problem problem(Err e, bool fr) {
         return pick(true, "This is another disc", "Ce n’est pas le bon disque",
                     "The image contains %s. Only the original Japanese release works: BLJM60042, version 01.00.",
                     "L’image contient %s. Seule l’édition japonaise d’origine fonctionne\u00a0: BLJM60042, version 01.00.");
+    case Err::AlteredDisc:
+        return pick(true, "This copy differs from the original", "Cette copie diffère de l’original",
+                    "It is the right game, but the image is damaged, patched or from another edition. Use an untouched image of the original disc (version 01.00).",
+                    "C’est le bon jeu, mais l’image est abîmée, modifiée ou vient d’une autre édition. Il faut une image intacte du disque d’origine (version 01.00).");
     case Err::NoTool:
         return pick(false, "Part of the launcher is missing", "Il manque un morceau du lanceur",
                     "imbk.exe should be next to the launcher. Extract the launcher’s archive again; if the file disappears, "
                     "look in your antivirus quarantine.",
                     "imbk.exe devrait se trouver à côté du lanceur. Extrayez de nouveau l’archive du lanceur\u00a0; si le fichier "
                     "disparaît, regardez dans la quarantaine de l’antivirus.");
+    case Err::Settings:
+        return pick(false, "The settings cannot be saved", "Impossible d’enregistrer les réglages",
+                    "Windows does not let the launcher write in its own folder, %s. Close it, move that folder outside Program Files for example, and start again.",
+                    "Windows empêche le lanceur d’écrire dans son propre dossier, %s. Fermez-le, déplacez ce dossier, hors de Program Files par exemple, puis recommencez.");
+    case Err::OtherFolder:
+        return pick(true, "This folder holds something else", "Ce dossier contient autre chose",
+                    "%s is not an Imabikis\u014d installation, and the launcher will not mix its files with yours. Choose an empty folder.",
+                    "%s n’est pas une installation d’Imabikis\u014d, et le lanceur ne mêlera pas ses fichiers aux vôtres. Choisissez un dossier vide.");
     case Err::NotWritable:
         return pick(true, "The launcher cannot write there", "Impossible d’écrire à cet endroit",
                     "Windows refuses access to %s. Choose another folder, outside Program Files for example.",
                     "Windows refuse l’accès à %s. Choisissez un autre dossier, hors de Program Files par exemple.");
     case Err::NoSpace:
-        return pick(true, "The drive is full", "Il n’y a plus assez de place",
+        return pick(true, "Not enough free space", "Il n’y a plus assez de place",
                     "%s GB are needed and only %s GB are free. Free some space or choose another drive. What is already copied is kept.",
                     "Il faut %s Go et il n’en reste que %s. Libérez de la place ou choisissez un autre disque. Ce qui est déjà copié est conservé.");
     case Err::NotNtfs:
@@ -102,8 +114,8 @@ Problem problem(Err e, bool fr) {
                     "Windows refused to start it (error %s).", "Windows a refusé de le lancer (erreur %s).");
     case Err::GameCrash:
         return pick(false, "The game stopped unexpectedly", "Le jeu s’est arrêté brutalement",
-                    "Your saves are in their usual folder. A report is in the logs (code %s).",
-                    "Vos sauvegardes sont toujours dans leur dossier. Un rapport se trouve dans les journaux (code %s).");
+                    "Your saves are in their usual folder. The logs may tell why (code %s).",
+                    "Vos sauvegardes sont toujours dans leur dossier. Les journaux en diront peut-être plus (code %s).");
     default:
         return pick(false, "Something went wrong", "Un problème est survenu",
                     "The details are in the logs.", "Les détails sont dans les journaux.");

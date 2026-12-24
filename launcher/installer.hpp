@@ -50,6 +50,7 @@ struct Paths {
     fs::path fileList(const Config& c) const { return c.dataDir / "disc.files"; }
     fs::path langRoot(const Config& c, const std::string& l) const { return c.dataDir / "lang" / l; }
     fs::path langDisc(const Config& c, const std::string& l) const { return langRoot(c, l) / "disc"; }
+    fs::path temp(const Config& c) const { return c.dataDir / ".imbk-tmp"; }
     fs::path langElf(const Config& c, const std::string& l) const { return langRoot(c, l) / "EBOOT.ELF"; }
     fs::path saves(const Config& c) const { return profiles / c.language / "gamedata"; }
 };
@@ -61,8 +62,8 @@ enum class Step { None, Check, Extract, Program, Language, Done };
 // the technical text for the log.
 enum class Err {
     None, Cancelled, Internal,
-    NoIso, NotADisc, Encrypted, WrongDisc,          // the disc image
-    NoTool, NotWritable, NoSpace, NotNtfs, Busy, Locked, // the launcher's folder and the data folder
+    NoIso, NotADisc, Encrypted, WrongDisc, AlteredDisc, // the disc image
+    NoTool, Settings, NotWritable, OtherFolder, NoSpace, NotNtfs, Busy, Locked, // the launcher's folder and the data folder
     Extract,                                        // copying the disc
     NoDecrypter, DecryptTimeout, DecryptFailed, WrongElf, // the program
     LangFiles, Patch,                               // the translation
@@ -87,6 +88,7 @@ struct State {
     std::atomic<bool> busy{false};
     std::atomic<bool> cancel{false};
     std::atomic<bool> gameRunning{false};
+    std::atomic<unsigned> finished{0}; // workers that ended, so that even the shortest one is noticed
 
     void setStep(Step st, const std::string& s, float p = -1.f);
     void setProgress(float p);
@@ -102,10 +104,18 @@ struct Status {
     bool langReady = false;   // the selected language matches the shipped translation
     bool gameExe = false;     // game/ImabikisoPC.exe is present
     bool legacy = false;      // extracted by an older launcher: can be adopted without copying again
+    bool checkPending = false; // a check of every file was started and did not reach the end
+    bool copied() const { return discReady || legacy; }           // the disc image is not needed any more
+    bool playable() const { return copied() && elfReady; }
     bool installed() const { return discReady && elfReady; }
     bool ready() const { return installed() && langReady && gameExe; }
 };
 Status queryStatus(const Paths& p, const Config& c);
+
+// Whether a folder may become (or is) the data folder. Only one that is empty or
+// certainly ours is ever written to: parts of it are deleted and rebuilt.
+enum class Folder { Empty, Ours, Other };
+Folder inspectFolder(const fs::path& dir);
 
 // Quick look at a disc image (no full verification).
 struct DiscInfo {
@@ -131,9 +141,10 @@ Space querySpace(const Paths& p, const Config& c, const DiscInfo& disc);
 // Worker entry points; each starts a thread and returns at once.
 // Install does only what is missing or out of date. `recheck` also compares
 // every extracted file with its checksum and replaces damaged ones.
-void startInstall(const Paths& p, const Config& c, State& s, bool recheck = false);
+// Both return false, and do nothing, while another worker is running.
+bool startInstall(const Paths& p, const Config& c, State& s, bool recheck = false);
 // Prepares the language first when the shipped translation has changed.
-void startPlay(const Paths& p, const Config& c, State& s);
+bool startPlay(const Paths& p, const Config& c, State& s);
 
 // Helpers for the UI.
 std::string toUtf8(const std::wstring& w);

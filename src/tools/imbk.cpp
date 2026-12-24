@@ -16,6 +16,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 
 #ifdef _WIN32
@@ -363,6 +364,7 @@ FileList loadFileList(const fs::path& file) {
 
 void saveFileList(const fs::path& file, const FileList& list) {
     const auto tmp = fs::path(file).concat(".part");
+    fs::remove(tmp);
     std::ofstream out(tmp, std::ios::binary);
     out << "# imbk file list 1 " << kTitleId << "\n";
     for (const auto& [name, e] : list) out << (e.crc ? hex(*e.crc) : "-") << '\t' << e.size << '\t' << name << '\n';
@@ -382,6 +384,9 @@ int cmdUnpack(const Game& game, const fs::path& outDir, const UnpackOptions& opt
         total += game.file(f).size();
     }
     auto list = opt.list.empty() ? FileList{} : loadFileList(opt.list);
+    // The list describes this image and nothing else.
+    const std::set<std::string> names(files.begin(), files.end());
+    std::erase_if(list, [&](const auto& e) { return !names.count(e.first); });
     auto report = [&](bool force) {
         if (!opt.progress || (!force && done - reported < (16u << 20))) return;
         reported = done;
@@ -394,7 +399,7 @@ int cmdUnpack(const Game& game, const fs::path& outDir, const UnpackOptions& opt
         const auto& name = files[i];
         const auto src = game.file(name);
         const auto dst = outDir / fs::path(name);
-        const auto before = done;
+        auto before = done;
         fs::create_directories(dst.parent_path());
         fs::remove(fs::path(dst).concat(".part")); // left by an interrupted run
         // A file under its final name is complete (see Slice::copyTo), so its size is enough to resume.
@@ -409,9 +414,14 @@ int cmdUnpack(const Game& game, const fs::path& outDir, const UnpackOptions& opt
             if (Slice::wholeFile(dst).crc(advance) != *crc) {
                 upToDate = false;
                 note = "  (damaged, extracting again)";
-                ++redone;
-                done = before;
+                // One more file to go through, so that the byte count never goes back.
+                before = done = before + src.size();
+                total += src.size();
             }
+        }
+        if (!upToDate) {
+            if (opt.check) ++redone;
+            fs::remove(dst); // no use, and its space may be needed for the good copy
         }
         std::printf("[%3zu/%zu] %-60s %12s%s\n", i + 1, files.size(), name.c_str(), sizeStr(src.size()).c_str(), note);
         std::fflush(stdout);
@@ -467,6 +477,7 @@ int cmdPatch(const fs::path& gamePath, const fs::path& tsvPath, const fs::path& 
     }
 
     const auto tmp = fs::path(target).concat(".tmp");
+    fs::remove(tmp); // never write through a link left under that name
     {
         std::ofstream out(tmp, std::ios::binary);
         out.write(reinterpret_cast<const char*>(archive.data()), static_cast<std::streamsize>(archive.size()));

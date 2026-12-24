@@ -30,6 +30,7 @@ namespace launcher {
     X(DiscTitle, "Your disc", "Votre disque")                                                                         \
     X(DiscAsk, "The .iso image of the Japanese PS3 disc (BLJM60042). You can drop it on this window.",                \
       "L’image .iso du disque PS3 japonais (BLJM60042). Vous pouvez la déposer sur cette fenêtre.")                   \
+    X(DiscCopied, "Already copied. The image is not needed any more.", "Déjà copié. L’image n’est plus nécessaire.")   \
     X(DiscReading, "Reading the image\u2026", "Lecture de l’image\u2026")                                             \
     X(DiscFound, "Imabikis\u014d recognised, version %s", "Imabikis\u014d reconnu, version %s")                       \
     X(DecryptTitle, "Decryption", "Déchiffrement")                                                                    \
@@ -55,7 +56,7 @@ namespace launcher {
     X(StepCheck, "Checking the disc", "Vérification du disque")                                                       \
     X(StepExtract, "Copying the game", "Copie du jeu")                                                                \
     X(StepRecheck, "Checking the files", "Contrôle des fichiers")                                                     \
-    X(StepProgram, "Decrypting the program", "Déchiffrement du programme")                                            \
+    X(StepProgram, "Preparing the program", "Préparation du programme")                                               \
     X(StepLanguage, "Preparing the English text", "Préparation du texte anglais")                                     \
     X(Copied, "%s GB of %s GB", "%s Go sur %s Go")                                                                    \
     X(LeftMin, "about %d min left", "encore %d min environ")                                                          \
@@ -89,7 +90,7 @@ namespace launcher {
     X(CtlBack, "Back", "Retour")                                                                                      \
     X(CtlMove, "Move", "Se déplacer")                                                                                 \
     X(CtlArrows, "Arrows", "Flèches")                                                                                 \
-    X(CtlDpad, "D-pad, left stick", "Croix, stick gauche")                                                            \
+    X(CtlDpad, "D-pad, left stick", "Croix dir., stick gauche")                                                       \
     X(CtlStart, "Start", "Start")                                                                                     \
     X(CtlSelect, "Select", "Select")                                                                                  \
     X(CtlEnter, "Enter", "Entrée")                                                                                    \

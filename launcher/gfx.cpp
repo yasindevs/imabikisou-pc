@@ -248,17 +248,19 @@ void resize(int w, int h) {
     if (!g.swap || w <= 0 || h <= 0 || (w == g.w && h == g.h)) return;
     g.ctx->OMSetRenderTargets(0, nullptr, nullptr);
     g.rtv.Reset();
-    g.swap->ResizeBuffers(0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0);
-    g.w = w;
-    g.h = h;
+    const HRESULT hr = g.swap->ResizeBuffers(0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0);
     makeTarget();
+    // After a failure the next frame tries again, or present() reports the lost device.
+    const bool ok = SUCCEEDED(hr) && g.rtv;
+    g.w = ok ? w : 0;
+    g.h = ok ? h : 0;
 }
 
 void setArt(const Image& i) { g.art = upload(i); }
 void setLogo(const Image& i) { g.logo = upload(i); }
 
 void beginFrame(const Scene& s) {
-    if (g.rtv) drawScene(s, g.rtv.Get(), g.w, g.h);
+    if (g.rtv && g.w) drawScene(s, g.rtv.Get(), g.w, g.h);
 }
 
 bool present(bool vsync) {

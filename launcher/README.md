@@ -46,8 +46,21 @@ ImabikisoLauncher.exe --play
 - **`data/disc.files`** lists the extracted files with size and CRC32.
   Settings > Installation > Check the files compares everything and replaces
   what is damaged.
-- An installation made by a launcher without manifest is taken over as it is.
-- One launcher at a time can work on a data folder (`data/.lock`).
+  A check that was paused is remembered: it leaves the game playable, and an
+  installation that has to repair something runs the whole check again.
+- An installation made by a launcher without manifest is taken over if it has
+  exactly the files of the supported disc (names and sizes).
+- The data folder must be empty or recognisably an earlier installation. The
+  launcher refuses any other folder, and refuses links in place of the folders
+  it deletes and rebuilds (`data/lang`, `data/.imbk-tmp`).
+- Before each start the English view is checked: folders still point into the
+  extracted disc, files are still the disc's own, the patched archive has its
+  checksum. If not, it is rebuilt, which takes a second.
+- One launcher at a time can work on a data folder (`data/.imbk-lock`). The
+  game inherits that lock, so it holds even if the launcher is closed first.
+- Full screen is applied from outside to the runtime's window, found by its
+  class name (`ps3recomp...`): if the runtime renames it, change `FullScreen`
+  in `installer.cpp` too.
 
 ## Folder layout
 
@@ -108,5 +121,6 @@ cmake --build build --target launcher_package
 
 assembles `build/dist/ImabikisoPC` and a zip with the launcher, `imbk.exe`, the
 translation and the licences. `cmake/package_launcher.cmake` works from a list
-of allowed files and also looks inside them; anything else, or anything that
-looks like game data, stops it. The port itself is not included.
+of allowed files in a new folder: anything else, any link, a known game file
+signature or Japanese text in a translation stops it. It cannot tell where the
+bytes of a program come from. The port itself is not included.

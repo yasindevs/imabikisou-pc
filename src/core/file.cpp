@@ -54,6 +54,8 @@ Slice Slice::sub(std::uint64_t offset, std::uint64_t size) const {
 std::uint32_t Slice::copyTo(const std::filesystem::path& dst, const std::function<void(std::size_t)>& onBytes) const {
     const auto part = std::filesystem::path(dst).concat(".part");
     std::uint32_t crc = 0;
+    // A name left behind may be a hard link to something else: writing starts with a new file.
+    std::filesystem::remove(part);
     {
         std::ofstream out(part, std::ios::binary);
         if (!out) throw std::runtime_error("cannot create " + part.string());
@@ -101,9 +103,11 @@ std::uint32_t Slice::crc(const std::function<void(std::size_t)>& onBytes) const 
 void flushToDisk(const std::filesystem::path& file) {
     const HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                  nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return; // the caller already checked its writes; this only adds durability
-    FlushFileBuffers(h);
-    CloseHandle(h);
+    // Some file systems have nothing to flush; a real write error must not pass for a complete file.
+    DWORD err = h == INVALID_HANDLE_VALUE || !FlushFileBuffers(h) ? GetLastError() : 0;
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    if (err && err != ERROR_INVALID_FUNCTION && err != ERROR_NOT_SUPPORTED)
+        throw std::runtime_error("write error on " + file.string() + " (Windows error " + std::to_string(err) + ")");
 }
 
 void replaceFile(const std::filesystem::path& from, const std::filesystem::path& to) {
@@ -118,6 +122,7 @@ void replaceFile(const std::filesystem::path& from, const std::filesystem::path&
         if (err != ERROR_ACCESS_DENIED && err != ERROR_SHARING_VIOLATION && err != ERROR_LOCK_VIOLATION) break;
         Sleep(100);
     }
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(to.c_str(), attr);
     throw std::runtime_error("cannot replace " + to.string() + " (Windows error " + std::to_string(err) + ")");
 }
 

@@ -1,8 +1,12 @@
 # Assembles the launcher's distributable folder and refuses to finish if
-# anything in it could come from the game.
+# anything unexpected is in it.
 #   cmake -DSRC=<repo> -DLAUNCHER=<exe> -DIMBK=<exe> -DOUT=<dir> -P package_launcher.cmake
 # With -DCHECK=<dir> it only checks an existing folder.
-cmake_minimum_required(VERSION 3.20)
+#
+# The list of files is the real protection. The look at their contents catches
+# mix-ups (a game file under an allowed name, original text in a translation);
+# it cannot prove where the bytes of a program come from.
+cmake_minimum_required(VERSION 3.21)
 
 # Everything the package may contain. The port (game/ImabikisoPC.exe and its
 # DLLs) is built separately and is not packaged here: it holds code translated
@@ -18,17 +22,36 @@ set(ALLOWED
   licences/THIRD_PARTY_NOTICES.md
   licences/DearImGui-LICENSE.txt
   licences/EBGaramond-OFL.txt)
+set(ALLOWED_DIRS game lang lang/en licences)
 
 function(refuse file why)
   message(FATAL_ERROR "Package refused: ${file}: ${why}")
 endfunction()
 
-function(check_package dir)
-  file(GLOB_RECURSE files LIST_DIRECTORIES false RELATIVE "${dir}" "${dir}/*" "${dir}/.*")
-  foreach(f IN LISTS files)
-    list(FIND ALLOWED "${f}" known)
-    if(known EQUAL -1)
+# Only known names, and no link to somewhere else.
+function(check_names dir)
+  if(IS_SYMLINK "${dir}")
+    refuse("${dir}" "is a link")
+  endif()
+  file(GLOB_RECURSE entries LIST_DIRECTORIES true RELATIVE "${dir}" "${dir}/*" "${dir}/.*")
+  foreach(f IN LISTS entries)
+    if(IS_SYMLINK "${dir}/${f}")
+      refuse("${f}" "is a link")
+    elseif(IS_DIRECTORY "${dir}/${f}")
+      if(NOT f IN_LIST ALLOWED_DIRS)
+        refuse("${f}" "not on the list of folders that may be distributed")
+      endif()
+    elseif(NOT f IN_LIST ALLOWED)
       refuse("${f}" "not on the list of files that may be distributed")
+    endif()
+  endforeach()
+endfunction()
+
+function(check_package dir)
+  check_names("${dir}")
+  foreach(f IN LISTS ALLOWED)
+    if(NOT EXISTS "${dir}/${f}")
+      refuse("${f}" "missing")
     endif()
     # The name is right; so must be the contents.
     file(SIZE "${dir}/${f}" size)
@@ -45,17 +68,15 @@ function(check_package dir)
         refuse("${f}" "is not a Windows program")
       endif()
     elseif(f MATCHES "\\.tsv$")
-      # Released translations hold no original text: no hiragana (UTF-8 E3 81 xx).
+      # Released translations hold no original text. Beyond ASCII only accented
+      # Latin letters and typographic marks (dashes, quotes) are expected, in
+      # UTF-8; Japanese, in any encoding, leaves other bytes behind.
       file(READ "${dir}/${f}" all HEX)
       string(REGEX REPLACE "(..)" "\\1 " all "${all}")
-      if(all MATCHES "e3 81 [89ab]")
-        refuse("${f}" "contains Japanese text")
+      string(REGEX REPLACE "(c[2-5] [89ab]. |e2 [89]. [89ab]. )" "" all "${all}")
+      if(all MATCHES "(^| )[89a-f][0-9a-f] ")
+        refuse("${f}" "contains Japanese text or is not UTF-8")
       endif()
-    endif()
-  endforeach()
-  foreach(f IN LISTS ALLOWED)
-    if(NOT EXISTS "${dir}/${f}")
-      refuse("${f}" "missing")
     endif()
   endforeach()
 endfunction()
@@ -66,9 +87,10 @@ if(CHECK)
   return()
 endif()
 
-set(DIR "${OUT}/ImabikisoPC")
-# Files left in the folder by hand (or a test installation) are not deleted
-# silently: the check below reports them.
+# Assembled in a new folder, checked there, and only then put in place.
+string(RANDOM LENGTH 12 id)
+set(STAGE "${OUT}/stage-${id}")
+set(DIR "${STAGE}/ImabikisoPC")
 file(MAKE_DIRECTORY "${DIR}/lang/en" "${DIR}/licences" "${DIR}/game")
 file(COPY_FILE "${LAUNCHER}" "${DIR}/ImabikisoLauncher.exe")
 file(COPY_FILE "${IMBK}" "${DIR}/imbk.exe")
@@ -81,9 +103,17 @@ file(COPY_FILE "${SRC}/launcher/assets/fonts/EBGaramond-OFL.txt" "${DIR}/licence
 file(COPY_FILE "${SRC}/launcher/package/README.txt" "${DIR}/README.txt")
 file(COPY_FILE "${SRC}/launcher/package/game-README.txt" "${DIR}/game/README.txt")
 check_package("${DIR}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${STAGE}/ImabikisoPC-launcher.zip" --format=zip ImabikisoPC
+  WORKING_DIRECTORY "${STAGE}" COMMAND_ERROR_IS_FATAL ANY)
 
-file(REMOVE "${OUT}/ImabikisoPC-launcher.zip")
-execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${OUT}/ImabikisoPC-launcher.zip" --format=zip ImabikisoPC
-  WORKING_DIRECTORY "${OUT}" COMMAND_ERROR_IS_FATAL ANY)
-message(STATUS "Packaged ${DIR}")
+# The previous package is replaced only if it is nothing but a package:
+# files put there by hand (or a test installation) are reported, not deleted.
+if(EXISTS "${OUT}/ImabikisoPC")
+  check_names("${OUT}/ImabikisoPC")
+  file(REMOVE_RECURSE "${OUT}/ImabikisoPC")
+endif()
+file(RENAME "${DIR}" "${OUT}/ImabikisoPC")
+file(RENAME "${STAGE}/ImabikisoPC-launcher.zip" "${OUT}/ImabikisoPC-launcher.zip")
+file(REMOVE_RECURSE "${STAGE}")
+message(STATUS "Packaged ${OUT}/ImabikisoPC")
 message(STATUS "The port itself (game/ImabikisoPC.exe) is not included")

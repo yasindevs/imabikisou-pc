@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -148,7 +149,7 @@ public:
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
         v.still = !animations;
         refresh();
-        v.page = v.status.installed() || v.status.legacy ? ui::Page::Home : ui::Page::Setup;
+        v.page = v.status.playable() ? ui::Page::Home : ui::Page::Setup;
         readDisc();
     }
 
@@ -169,6 +170,7 @@ public:
 
     // Reads state shared with the worker; reacts when it ends. Every frame.
     void update() {
+        const unsigned finished = state_.finished;  // before the rest, see runWorker
         const bool busy = state_.busy, playing = state_.gameRunning;
         {
             std::lock_guard<std::mutex> lk(state_.mu);
@@ -186,16 +188,15 @@ public:
         v.busy = busy;
         v.cancelling = busy && state_.cancel;
         v.gameRunning = playing;
-        const bool ended = (wasBusy_ && !busy) || (wasPlaying_ && !playing);
-        if (ended) {
+        if (finished != seen_) {
+            seen_ = finished;
             refresh();
             const bool background = v.page == ui::Page::Home || v.page == ui::Page::Settings;
-            if (v.err == Err::None || v.err == Err::NoGameExe) v.page = v.status.installed() ? ui::Page::Home : ui::Page::Setup;
-            else if (!(v.err == Err::Cancelled && background)) v.page = ui::Page::Problem;
+            if (v.err == Err::None || v.err == Err::NoGameExe) {
+                if (!background) v.page = v.status.installed() ? ui::Page::Home : ui::Page::Setup;
+            } else if (!(v.err == Err::Cancelled && background)) v.page = ui::Page::Problem;
             if (!v.hasArt) readDisc();
         } else if (GetTickCount64() - checked_ > 2500 && !busy && !playing) refresh();
-        wasBusy_ = busy;
-        wasPlaying_ = playing;
 
         std::lock_guard<std::mutex> lk(probe_->mu);
         v.discReading = probe_->done != probe_->wanted;
@@ -211,8 +212,9 @@ public:
 
     // Also after the graphics device was lost.
     void uploadArt() {
-        if (art_) gfx::setArt(art_);
-        if (logo_) { gfx::setLogo(logo_); v.logoAspect = (float)logo_.w / (float)logo_.h; }
+        gfx::setArt(art_);
+        gfx::setLogo(logo_);
+        if (logo_) v.logoAspect = (float)logo_.w / (float)logo_.h;
         v.hasArt = (bool)art_;
         v.hasLogo = (bool)logo_;
     }
@@ -237,11 +239,15 @@ public:
         if (a.pickDecrypt) use(pick(hwnd, t(T::PickDecrypt), {{L"rpcs3.exe, EBOOT.ELF", L"rpcs3.exe;*.elf"}, all}, v.cfg.rpcs3), 2);
         if (a.pickFolder)
             if (auto f = pick(hwnd, t(T::PickFolder), {}, v.cfg.dataDir); !f.empty()) {
-                // Never spill sixty files and folders into a folder that has other things in it.
-                std::error_code ec;
-                if (!fs::is_empty(f, ec) && !fs::exists(f / "install.ini", ec) && !fs::exists(f / "disc", ec)) f /= "Imabikiso";
+                // Never into a folder that has other things in it: a new one inside it then.
+                if (inspectFolder(f) == Folder::Other) {
+                    const fs::path in = f;
+                    f = in / "Imabikiso";
+                    for (int i = 2; i < 100 && inspectFolder(f) == Folder::Other; ++i) f = in / ("Imabikiso " + std::to_string(i));
+                }
                 v.cfg.dataDir = f;
                 save();
+                readDisc();
             }
     }
 
@@ -284,7 +290,7 @@ private:
         checkElf();
         if (!ok) {
             std::lock_guard<std::mutex> lk(state_.mu);
-            state_.err = Err::NotWritable;
+            state_.err = Err::Settings;
             state_.errDetail = toUtf8(paths_.base.wstring());
             state_.error = "Cannot write launcher.ini";
             v.page = ui::Page::Problem;
@@ -294,9 +300,8 @@ private:
     void checkElf() { v.elf = v.cfg.eboot.empty() ? 0 : isSupportedElf(v.cfg.eboot) ? 1 : -1; }
 
     void install(bool showScreen, bool recheck) {
-        if (state_.gameRunning) return;
-        v.recheck = recheck;
-        startInstall(paths_, v.cfg, state_, recheck);
+        if (!startInstall(paths_, v.cfg, state_, recheck)) return;
+        v.recheck = recheck || (v.status.checkPending && !v.status.discReady);
         if (showScreen) v.page = ui::Page::Install;
     }
 
@@ -309,14 +314,20 @@ private:
         }
         std::thread([p = probe_, ticket, iso = v.cfg.iso, dir = paths_.disc(v.cfg)] {
             const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            const DiscInfo d = probeDisc(iso);
-            const auto image = [&](const char* name) {
-                auto i = gfx::decode(readDiscFile(dir, name));
-                if (!i && d.err == Err::None) i = gfx::decode(readDiscFile(iso, name));
-                return i;
-            };
-            auto art = image("PIC1.PNG");
-            auto logo = gfx::trim(image("PIC0.PNG"));
+            DiscInfo d;
+            gfx::Image art, logo;
+            try {
+                d = probeDisc(iso);
+                const auto image = [&](const char* name) {
+                    auto i = gfx::decode(readDiscFile(dir, name));
+                    if (!i && d.err == Err::None) i = gfx::decode(readDiscFile(iso, name));
+                    return i;
+                };
+                art = image("PIC1.PNG");
+                logo = gfx::trim(image("PIC0.PNG"));
+            } catch (const std::exception&) {  // out of memory: the launcher works without pictures
+                art = logo = {};
+            }
             {
                 std::lock_guard<std::mutex> lk(p->mu);
                 if (p->wanted == ticket) {
@@ -335,7 +346,7 @@ private:
     std::shared_ptr<Probe> probe_;
     unsigned taken_ = 0;
     gfx::Image art_, logo_;
-    bool wasBusy_ = false, wasPlaying_ = false;
+    unsigned seen_ = 0;  // State::finished
     ULONGLONG checked_ = 0;
 };
 
@@ -343,15 +354,22 @@ private:
 
 App* g_app = nullptr;
 HWND g_hwnd = nullptr;
-bool g_sizing = false, g_inFrame = false, g_quit = false;
+bool g_sizing = false, g_inFrame = false, g_acting = false, g_quit = false;
+bool g_renderer = false;  // Dear ImGui's Direct3D part is running
 
 void startGraphics() {
-    ImGui_ImplDX11_Init(gfx::device(), gfx::context());
+    g_renderer = ImGui_ImplDX11_Init(gfx::device(), gfx::context());
     g_app->uploadArt();
 }
 
+void noGraphics() {
+    MessageBoxW(nullptr, g_app->v.french ? L"Ce PC ne permet pas d'utiliser Direct3D 11. Mettez à jour le pilote de la carte graphique."
+                                         : L"Direct3D 11 is not available on this PC. Update the graphics driver.",
+                L"Imabikis\u014d", MB_ICONERROR);
+}
+
 void frame() {
-    if (g_inFrame) return;
+    if (g_inFrame || !g_renderer) return;
     g_inFrame = true;
     RECT r{};
     GetClientRect(g_hwnd, &r);
@@ -381,12 +399,21 @@ void frame() {
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
         if (!gfx::present(true)) {
             ImGui_ImplDX11_Shutdown();
+            g_renderer = false;
             gfx::shutdown();
             if (gfx::init(g_hwnd)) startGraphics();
-            else g_quit = true;
+            if (!g_renderer) {
+                gfx::shutdown();
+                noGraphics();
+                g_quit = true;
+                return;
+            }
         }
         g_inFrame = false;  // dialogs pump messages, and the window keeps drawing behind them
+        if (g_acting) return;  // drawn from within a dialog: a controller must not press anything
+        g_acting = true;
         g_app->act(a, g_hwnd);
+        g_acting = false;
         if (a.quit || (a.close && g_app->mayClose())) g_quit = true;
     }
     g_inFrame = false;
@@ -423,9 +450,15 @@ LRESULT WINAPI wndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_NCLBUTTONUP:
         if (w == HTMAXBUTTON) { ShowWindow(h, IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE); return 0; }
         break;
-    case WM_GETMINMAXINFO:
-        ((MINMAXINFO*)l)->ptMinTrackSize = {(LONG)(940 * g_dpi), (LONG)(540 * g_dpi)};
+    case WM_GETMINMAXINFO: {
+        MONITORINFO mi{};
+        mi.cbSize = sizeof mi;
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+        // A small screen at a high scaling may have less room than that.
+        ((MINMAXINFO*)l)->ptMinTrackSize = {std::min((LONG)(940 * g_dpi), mi.rcWork.right - mi.rcWork.left),
+                                            std::min((LONG)(540 * g_dpi), mi.rcWork.bottom - mi.rcWork.top)};
         return 0;
+    }
     case WM_ENTERSIZEMOVE:
         g_sizing = true;
         SetTimer(h, 1, 15, nullptr);
@@ -434,9 +467,9 @@ LRESULT WINAPI wndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         g_sizing = false;
         KillTimer(h, 1);
         return 0;
-    case WM_TIMER:
+    case WM_TIMER:  // while the window is moved or resized
     case WM_SIZE:
-        if (g_app && gfx::device() && w != SIZE_MINIMIZED && IsWindowVisible(h)) frame();
+        if (g_app && !IsIconic(h) && IsWindowVisible(h)) frame();
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -515,29 +548,31 @@ bool startInterface(HWND hwnd) {
     return ImGui_ImplWin32_Init(hwnd);
 }
 
+constexpr wchar_t kFolderProp[] = L"ImabikisoFolder";
+
 int run(HINSTANCE inst) {
-    // One window: a second start brings the first one forward.
-    CreateMutexW(nullptr, FALSE, (L"ImabikisoLauncher:" + std::to_wstring(std::hash<std::wstring>()(Paths::fromExe().base.wstring()))).c_str());
+    // One window per launcher folder: a second start brings the first one forward.
+    const size_t folder = std::hash<std::wstring>()(Paths::fromExe().base.wstring());
+    CreateMutexW(nullptr, FALSE, (L"ImabikisoLauncher:" + std::to_wstring(folder)).c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (const HWND other = FindWindowW(L"ImabikisoLauncher", nullptr)) {
+        for (HWND other = nullptr; (other = FindWindowExW(nullptr, other, L"ImabikisoLauncher", nullptr)) != nullptr;) {
+            if (GetPropW(other, kFolderProp) != (HANDLE)folder) continue;
             if (IsIconic(other)) ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
             return 0;
         }
     }
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    static App app;
+    App& app = *new App;  // never destroyed: the process ends with _Exit
+    g_app = &app;
     const auto& c = app.v.cfg;
     g_hwnd = createWindow(inst, c.windowW ? c.windowW : 1280, c.windowH ? c.windowH : 720, true);
-    if (!gfx::init(g_hwnd)) {
-        MessageBoxW(nullptr, app.v.french ? L"Ce PC ne permet pas d'utiliser Direct3D 11. Mettez à jour le pilote de la carte graphique."
-                                          : L"Direct3D 11 is not available on this PC. Update the graphics driver.",
-                    L"Imabikis\u014d", MB_ICONERROR);
-        return 1;
+    SetPropW(g_hwnd, kFolderProp, (HANDLE)folder);
+    if (gfx::init(g_hwnd) && startInterface(g_hwnd)) startGraphics();
+    if (!g_renderer) {
+        noGraphics();
+        std::_Exit(1);
     }
-    startInterface(g_hwnd);
-    g_app = &app;
-    startGraphics();
     frame();  // no white flash
     ShowWindow(g_hwnd, c.windowMax ? SW_SHOWMAXIMIZED : SW_SHOWDEFAULT);
 
@@ -560,14 +595,15 @@ int run(HINSTANCE inst) {
     }
     app.rememberWindow(g_hwnd, g_dpi);
     // Closing the process ends the installer's child processes (job object);
-    // the installation resumes next time. A running game is left alone.
+    // the installation resumes next time. A running game is left alone and
+    // keeps the data folder locked (see DataLock).
     g_app = nullptr;
     ShowWindow(g_hwnd, SW_HIDE);
-    ImGui_ImplDX11_Shutdown();
+    if (g_renderer) ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     gfx::shutdown();
-    return 0;
+    std::_Exit(0);  // workers may still be running: no static destructors under them
 }
 
 // --------------------------------------------------------- capture ---------
@@ -628,6 +664,10 @@ int capture(HINSTANCE inst, const fs::path& dir, const fs::path& disc) {
         {"23-home-small", 940, 540, 1, true, installed},
         {"24-home-4x3", 1200, 900, 1, true, installed},
         {"25-setup-small-en", 940, 540, 1, false, [](ui::View& v) { v.french = false; }},
+        {"27-problem-folder", 1280, 720, 1, true, [](ui::View& v) { v.page = ui::Page::Problem; v.err = Err::OtherFolder; v.errDetail = "D:\\Photos"; }},
+        {"28-setup-copied", 1280, 720, 1, true, [](ui::View& v) { v.cfg.iso.clear(); v.disc.err = Err::NoIso; v.status.discReady = true; }},
+        {"29-home-small-screen", 1366, 720, 1.75f, true, installed},
+        {"30-problem-altered", 1280, 720, 1, true, [](ui::View& v) { v.page = ui::Page::Problem; v.err = Err::AlteredDisc; }},
         {"26-settings-1440", 2560, 1440, 1.5f, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.french = false; }},
     };
     int failed = 0;

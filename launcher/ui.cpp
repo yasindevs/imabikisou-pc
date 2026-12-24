@@ -70,7 +70,7 @@ float smooth(float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3 - 2 * x);
 // Screens appear from top to bottom, like an image developing.
 float appear(float y) {
     if (A.leaving > 0) return 1 - smooth(A.leaving / 0.13f);
-    return smooth((A.age - 0.10f - std::clamp(y / 720, 0.f, 1.f) * 0.28f) / 0.34f);
+    return smooth((A.age - 0.05f - std::clamp(y / 720, 0.f, 1.f) * 0.20f) / 0.28f);
 }
 
 ImU32 fade(ImU32 c, float a) {
@@ -151,6 +151,7 @@ Hit area(const char* id, float x, float y, float w, float h, bool enabled = true
     auto& g = *GImGui;
     if (enabled && C.live && C.wantFocus && first) {
         auto* win = ImGui::GetCurrentWindow();
+        if (g.NavWindow != win) ImGui::FocusWindow(win);  // SetNavID works on the focused window
         ImGui::SetNavID(r.id, ImGuiNavLayer_Main, g.CurrentFocusScopeId, ImGui::WindowRectAbsToRel(win, g.LastItemData.NavRect));
         C.wantFocus = false;
     }
@@ -256,13 +257,13 @@ void home() {
     say(F.title, kLeft - 3, y + 92, kText, "Imabikis\u014d");
     say(F.body, kLeft, y + 172, kSoft, tr(T::Tagline));
 
-    const bool usable = v.status.gameExe && !v.busy && !v.gameRunning;
+    const bool idle = !v.busy && !v.gameRunning, usable = v.status.gameExe && idle;
     const char* label = tr(v.gameRunning ? T::Running : v.busy ? T::Preparing : T::Play);
     if (slab(label, kLeft, y + 268, 300, 80, usable)) a.play = true;
 
     const bool ja = v.cfg.language == "ja";
     say(F.note, kLeft, y + 390, kSoft, tr(T::GameText));
-    const int pick = choice("language", {tr(T::English), japanese()}, ja ? 1 : 0, kLeft, y + 414, usable || !v.status.gameExe);
+    const int pick = choice("language", {tr(T::English), japanese()}, ja ? 1 : 0, kLeft, y + 414, idle);
     if (pick >= 0) { v.cfg.language = pick == 1 ? "ja" : "en"; a.languageChanged = a.configChanged = true; }
     say(F.note, kLeft, y + 450, v.status.gameExe ? kFaint : kEmber,
         v.status.gameExe ? tr(ja ? T::JapaneseNote : T::EnglishNote) : tr(T::MissingGame), 300);
@@ -288,8 +289,11 @@ void setup() {
     };
     // The disc image
     row(T::DiscTitle);
-    const bool disc = v.disc.err == Err::None && !v.discReading;
-    if (v.discReading) say(F.note, col, y + 21, kSoft, tr(T::DiscReading));
+    const bool copied = v.status.copied(), disc = copied || (v.disc.err == Err::None && !v.discReading);
+    if (copied) {
+        checkMark(col, y + 25, 13, kTeal);
+        say(F.note, col + 22, y + 21, kText, tr(T::DiscCopied));
+    } else if (v.discReading) say(F.note, col, y + 21, kSoft, tr(T::DiscReading));
     else if (disc) {
         checkMark(col, y + 25, 13, kTeal);
         say(F.note, col + 22, y + 21, kText, fill(tr(T::DiscFound), v.disc.version));
@@ -299,7 +303,7 @@ void setup() {
         say(F.note, col, y + 21, kEmber, p.title);
         say(F.small, col, y + 47, kFaint, shorten(F.small, toUtf8(v.cfg.iso.wstring()), wide));
     } else say(F.note, col, y + 21, kSoft, tr(T::DiscAsk), wide);
-    if (link("disc", tr(v.cfg.iso.empty() ? T::Choose : T::Change), col, y + 74, F.note, true, !disc)) a.pickDisc = true;
+    if (!copied && link("disc", tr(v.cfg.iso.empty() ? T::Choose : T::Change), col, y + 74, F.note, true, !disc)) a.pickDisc = true;
     y += gap;
 
     // Decryption
@@ -322,7 +326,7 @@ void setup() {
 
     // The folder
     row(T::FolderTitle);
-    const bool space = v.space.free >= v.space.needed;
+    const bool space = v.space.free >= v.space.needed || v.status.discReady;
     say(F.note, col, y + 21, space ? kText : kEmber,
         fill(tr(space ? T::SpaceOk : T::SpaceBad), gigabytes(v.space.needed), gigabytes(v.space.free)), wide);
     say(F.small, col, y + 47, kFaint, shorten(F.small, toUtf8(v.cfg.dataDir.wstring()), wide));
@@ -331,7 +335,7 @@ void setup() {
 
     const bool ready = disc && decrypt && space && !v.busy;
     if (slab(tr(v.resumable ? T::Resume : T::Install), kLeft, y + 10, 260, 70, ready)) a.install = true;
-    if (!ready && !v.discReading)
+    if (!ready && (disc || !v.discReading))
         say(F.note, kLeft + 290, y + 34, kSoft, tr(!disc ? T::NeedDisc : !decrypt ? T::NeedDecrypt : T::NeedSpace), 320);
 
     const int ui = choice("ui", {"English", "Fran\u00e7ais"}, v.french ? 1 : 0, kLeft, C.H - 46, true, F.small, 18);
@@ -406,14 +410,14 @@ void problemScreen() {
     if (slab(tr(game ? T::PlayAgain : v.err == Err::Cancelled ? T::Resume : p.choices ? T::ChangeChoices : T::Retry), kLeft, y, 300, 74, true)) {
         if (game) a.play = true;
         else if (p.choices) a.go = Page::Setup;
-        else a.install = true;
+        else (v.recheck ? a.recheck : a.install) = true;
     }
     y += 112;
     if (!game && !p.choices && !installed) {
         if (link("choices", tr(T::ChangeChoices), kLeft, y)) a.go = Page::Setup;
         y += 40;
     } else if (p.choices) {
-        if (link("retry", tr(T::Retry), kLeft, y)) a.install = true;
+        if (link("retry", tr(T::Retry), kLeft, y)) (v.recheck ? a.recheck : a.install) = true;
         y += 40;
     }
     if (link("logs", tr(T::OpenLogs), kLeft, y)) a.openLogs = true;
@@ -632,7 +636,7 @@ void background() {
     case Page::Quit: column = 610; break;
     default: break;
     }
-    ease(A.column, column + extra, 4.2f, 0.3f);
+    ease(A.column, column + extra, 5.2f, 0.3f);
 
     // Artwork: covers the window, moved right so that the hand clears the column.
     const float scale = std::max(C.f.w / 1920, C.f.h / 1080), aw = 1920 * scale, ah = 1080 * scale;
@@ -693,7 +697,7 @@ void background() {
 
 // ------------------------------------------------------------- fonts -------
 
-float unitFor(float w, float h, float dpi) { return std::clamp(std::min(w / 1280, h / 720), 0.70f * dpi, 3.0f * dpi); }
+float unitFor(float w, float h, float dpi) { return std::clamp(std::min(w / 1280, h / 720), 0.5f, 3.0f * dpi); }
 
 bool updateFonts(float unit, const View& v, bool resizing) {
     // Characters beyond the bundled fonts: "Japanese" in Japanese, and whatever
@@ -824,6 +828,16 @@ gfx::Scene draw(View& v, Actions& a, const Frame& f) {
     ImGui::PopID();
     windowButtons();
     wantFocus = C.wantFocus;
+
+    // Dear ImGui ignores the first Enter, Space or A after the mouse was used or
+    // a screen appeared, and only shows the focus. Here it presses at once.
+    auto& g = *GImGui;
+    if (C.live && !g.NavCursorVisible && g.NavId && !g.ActiveId &&
+        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false) ||
+         ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false))) {
+        ImGui::SetNavCursorVisible(true);
+        ImGui::ActivateItemByID(g.NavId);
+    }
 
     // Escape or B goes back.
     if (C.live && !a.go && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) {

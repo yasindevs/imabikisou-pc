@@ -66,6 +66,7 @@ static void checkCancel(State& s) {
 static bool writeAtomic(const fs::path& file, const std::string& text) {
     try {
         const fs::path tmp = fs::path(file).concat(L".part");
+        fs::remove(tmp);
         {
             std::ofstream out(tmp, std::ios::binary);
             out << text;
@@ -97,19 +98,35 @@ static void readPairs(const fs::path& file, const std::function<void(const std::
 // language views are mostly junctions into the 9 GB of the extracted disc.
 static bool removeTree(const fs::path& p) {
     const DWORD a = GetFileAttributesW(p.c_str());
-    if (a == INVALID_FILE_ATTRIBUTES) return true;
-    if (!(a & FILE_ATTRIBUTE_DIRECTORY)) {
-        if (a & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(p.c_str(), a & ~(DWORD)FILE_ATTRIBUTE_READONLY);
-        return DeleteFileW(p.c_str()) != 0;
+    if (a == INVALID_FILE_ATTRIBUTES) {
+        const DWORD e = GetLastError();
+        return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND;
     }
-    bool ok = true;
-    if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) {
+    std::error_code ec;
+    if ((a & FILE_ATTRIBUTE_DIRECTORY) && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) {
         std::vector<fs::path> items;
-        std::error_code ec;
         for (fs::directory_iterator it(p, ec), end; !ec && it != end; it.increment(ec)) items.push_back(it->path());
-        for (const auto& i : items) ok &= removeTree(i);
+        for (const auto& i : items)
+            if (!removeTree(i)) return false;
     }
-    return RemoveDirectoryW(p.c_str()) != 0 && ok;
+    // Removes the name only: neither the target of a link nor the attributes of
+    // a hard-linked file change.
+    return fs::remove(p, ec) && !ec;
+}
+
+static bool isLink(const fs::path& p) {
+    const DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+static bool isRealDir(const fs::path& p) {
+    const DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) && !(a & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+// File names the way Windows compares them.
+static bool sameName(const fs::path& a, const fs::path& b) {
+    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
 static std::string sha256(const std::function<size_t(char*, size_t)>& read) {
@@ -129,6 +146,16 @@ static std::string sha256(const std::function<size_t(char*, size_t)>& read) {
     }
     BCryptCloseAlgorithmProvider(alg, 0);
     return hex;
+}
+
+static std::string sha256Text(const std::string& all) {
+    size_t at = 0;
+    return sha256([&](char* b, size_t n) {
+        n = std::min(n, all.size() - at);
+        std::memcpy(b, all.data() + at, n);
+        at += n;
+        return n;
+    });
 }
 
 static std::string sha256File(const fs::path& file) {
@@ -216,6 +243,10 @@ Paths Paths::fromExe() {
 // that step starts producing something different.
 constexpr int kDiscVersion = 1;   // extraction
 constexpr int kViewVersion = 1;   // language view + patching
+constexpr const char* kTranslations[] = {"en"};
+
+constexpr const char* kManifestHeader = "# Imabikiso PC: what is installed in this folder.";
+constexpr const char* kListHeader = "# imbk file list 1 ";
 
 struct Manifest {
     std::map<std::string, std::string> kv;
@@ -233,7 +264,7 @@ struct Manifest {
         std::erase_if(kv, [&](const auto& e) { return e.first.rfind(p, 0) == 0; });
     }
     void save(const fs::path& file) const {
-        std::string out = "# Imabikiso PC: what is installed in this folder. Written by the launcher.\n";
+        std::string out = std::string(kManifestHeader) + " Written by the launcher.\n";
         for (const auto& [k, v] : kv) out += k + "=" + v + "\n";
         if (!writeAtomic(file, out)) fail(Err::NotWritable, "Cannot write " + u8(file), u8(file.parent_path()));
     }
@@ -259,21 +290,64 @@ static bool sameSize(const fs::path& f, std::uint64_t size) {
     return fs::file_size(f, ec) == size && !ec;
 }
 
+// The names and sizes of all files of the supported disc, as one checksum: a
+// list that lacks, repeats or renames anything does not match.
+constexpr std::uint64_t kDiscBytes = 9604712120ull;
+constexpr const char* kDiscInventory = "beb3e5752d3437d3e1cd136d76f47cdc9c549a630a1789126f2952edd0c41901";
+static bool wholeDisc(const std::vector<ListedFile>& files) {
+    std::vector<std::string> lines;
+    for (const auto& f : files) {
+        std::string name = f.name;
+        for (char& ch : name) if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+        lines.push_back(name + "\t" + std::to_string(f.size) + "\n");
+    }
+    std::sort(lines.begin(), lines.end());
+    std::string all;
+    for (const auto& l : lines) all += l;
+    return sha256Text(all) == kDiscInventory;
+}
+
 // Launchers before the manifest left only a marker. Their extraction is good
-// when it is exactly the supported disc.
-constexpr std::uint64_t kDiscFiles = 60, kDiscBytes = 9604712120ull;
+// when it has exactly the files of the supported disc.
 static bool legacyDisc(const fs::path& disc, std::vector<ListedFile>* files = nullptr) {
     std::error_code ec;
     if (!fs::exists(disc / ".imbk-complete", ec)) return false;
-    std::uint64_t n = 0, bytes = 0;
+    std::vector<ListedFile> found;
     for (fs::recursive_directory_iterator it(disc, ec), end; !ec && it != end; it.increment(ec)) {
         if (!it->is_regular_file(ec) || it->path().filename() == ".imbk-complete" || it->path().extension() == ".part") continue;
-        const auto size = it->file_size(ec);
-        ++n;
-        bytes += size;
-        if (files) files->push_back({toUtf8(fs::relative(it->path(), disc, ec).generic_wstring()), size});
+        found.push_back({toUtf8(it->path().lexically_relative(disc).generic_wstring()), it->file_size(ec)});
     }
-    return !ec && n == kDiscFiles && bytes == kDiscBytes;
+    if (ec || !wholeDisc(found)) return false;
+    if (files) *files = std::move(found);
+    return true;
+}
+
+static bool startsWith(const fs::path& file, const std::string& head) {
+    std::string got(head.size(), '\0');
+    std::ifstream in(file, std::ios::binary);
+    return in.read(got.data(), (std::streamsize)got.size()) && got == head;
+}
+
+Folder inspectFolder(const fs::path& dir) {
+    std::error_code ec;
+    if (!fs::exists(dir, ec)) return ec ? Folder::Other : Folder::Empty;
+    if (!fs::is_directory(dir, ec)) return Folder::Other;
+    if (startsWith(dir / "install.ini", kManifestHeader) || startsWith(dir / "disc.files", std::string(kListHeader) + kTitleId) ||
+        fs::exists(dir / "disc" / ".imbk-complete", ec))
+        return Folder::Ours;
+    // An older launcher that was interrupted left part of the disc and no marker.
+    try {
+        const fs::path sfo = dir / "disc" / "PS3_GAME" / "PARAM.SFO";
+        if (fs::exists(sfo, ec) && fs::file_size(sfo) < (1u << 20) &&
+            imbk::parseSfo(imbk::Slice::wholeFile(sfo).readAll()).at("TITLE_ID") == kTitleId)
+            return Folder::Ours;
+    } catch (const std::exception&) {
+    }
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename();
+        if (!sameName(name, L"desktop.ini") && !sameName(name, L"Thumbs.db") && !sameName(name, L".imbk-lock")) return Folder::Other;
+    }
+    return ec ? Folder::Other : Folder::Empty;
 }
 
 // ---------------------------------------------------------------- status ----
@@ -287,33 +361,59 @@ static std::string langSource(const Paths& p, const std::string& l) {
         if (it->is_regular_file(ec)) files.insert(it->path());
     std::string all;
     for (const auto& f : files) all += u8(f.lexically_relative(p.langDir)) + "=" + cachedSha(f) + "\n";
-    size_t at = 0;
-    return sha256([&](char* b, size_t n) {
-        n = std::min(n, all.size() - at);
-        std::memcpy(b, all.data() + at, n);
-        at += n;
-        return n;
-    });
+    return sha256Text(all);
 }
 
 static const fs::path kPatched = fs::path("PS3_GAME") / "USRDIR" / "data" / "chunk" / "residentchunk.afs";
 
-static bool langCurrent(const Paths& p, const Config& c, const Manifest& m) {
+// Whether `rel` is one of the folders on the way to the patched archive.
+static bool leadsToPatched(const fs::path& rel) {
+    for (fs::path q = kPatched.parent_path(); !q.empty(); q = q.parent_path())
+        if (sameName(q, rel)) return true;
+    return false;
+}
+
+// Left by an interrupted copy or by an older launcher; not part of the disc.
+static bool leftover(const fs::path& name) {
+    return sameName(name.extension(), L".part") || sameName(name.extension(), L".tmp") || sameName(name, L".imbk-complete");
+}
+
+// Every folder of a language view still points into the disc, every file is
+// still the disc's own (a repaired one is a new file), and nothing is missing.
+static bool viewIntact(const fs::path& src, const fs::path& dst, const fs::path& rel = {}) {
+    std::error_code ec;
+    if (!isRealDir(dst)) return false;
+    for (fs::directory_iterator it(src, ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::path name = it->path().filename(), r = rel / name, t = dst / name;
+        std::error_code e2;
+        if (it->is_directory(e2) && leadsToPatched(r)) {
+            if (!viewIntact(it->path(), t, r)) return false;
+        } else if (!sameName(r, kPatched) && !leftover(name) && !fs::equivalent(it->path(), t, e2)) return false;
+    }
+    return !ec;
+}
+
+// `thorough` also looks inside the prepared files; the UI asks without it, a
+// worker does it before starting the game.
+static bool langCurrent(const Paths& p, const Config& c, const Manifest& m, bool thorough) {
     if (c.language == "ja") return true;
     const std::string k = "lang." + c.language + ".";
+    const auto matches = [&](const char* key, const std::string& value) { return !value.empty() && m.get(k + key) == value; };
+    const fs::path disc = p.langDisc(c, c.language);
     std::error_code ec;
-    const auto archive = fs::file_size(p.langDisc(c, c.language) / kPatched, ec);
-    return !ec && m.get(k + "version") == std::to_string(kViewVersion) &&
-           m.get(k + "folder") == u8(c.dataDir) &&  // junctions hold absolute paths: a moved folder needs new ones
-           m.get(k + "source") == langSource(p, c.language) && m.get(k + "archive_size") == std::to_string(archive) &&
-           m.get(k + "program") == cachedSha(p.langElf(c, c.language)) &&
-           fs::exists(p.langDisc(c, c.language) / "PS3_GAME" / "PARAM.SFO", ec);
+    const auto archive = fs::file_size(disc / kPatched, ec);
+    if (ec || !matches("version", std::to_string(kViewVersion)) ||
+        !matches("folder", u8(c.dataDir)) ||  // junctions hold absolute paths: a moved folder needs new ones
+        !matches("source", langSource(p, c.language)) || !matches("archive_size", std::to_string(archive)) ||
+        !matches("program", cachedSha(p.langElf(c, c.language))) || !fs::exists(disc / "PS3_GAME" / "PARAM.SFO", ec))
+        return false;
+    return !thorough || (matches("archive", sha256File(disc / kPatched)) && viewIntact(p.disc(c), disc));
 }
 
 static bool discCurrent(const Paths& p, const Config& c, const Manifest& m) {
     if (m.get("disc.version") != std::to_string(kDiscVersion)) return false;
     const auto files = readFileList(p.fileList(c));
-    if (files.empty() || std::to_string(files.size()) != m.get("disc.files")) return false;
+    if (!wholeDisc(files)) return false;
     for (const auto& f : files)
         if (!sameSize(p.disc(c) / fromU8(f.name), f.size)) return false;
     return true;
@@ -327,8 +427,9 @@ Status queryStatus(const Paths& p, const Config& c) {
     const auto m = Manifest::load(p.manifest(c));
     st.discReady = discCurrent(p, c, m);
     if (!st.discReady && m.get("disc.version").empty()) st.legacy = legacyDisc(p.disc(c));
+    st.checkPending = m.get("check") == "pending";
     st.elfReady = cachedSha(p.elf(c)) == kElfSha256;
-    st.langReady = st.discReady && langCurrent(p, c, m);
+    st.langReady = st.discReady && langCurrent(p, c, m, false);
     return st;
 }
 
@@ -383,9 +484,17 @@ Space querySpace(const Paths& p, const Config& c, const DiscInfo& disc) {
     // room for the program, the patched archive and temporary files.
     constexpr std::uint64_t kMargin = 256ull << 20;
     std::uint64_t have = 0;
-    for (const auto& f : readFileList(p.fileList(c)))
-        if (sameSize(p.disc(c) / fromU8(f.name), f.size)) have += f.size;
     const auto total = disc.bytes ? disc.bytes : kDiscBytes;
+    const auto files = readFileList(p.fileList(c));
+    for (const auto& f : files)
+        if (sameSize(p.disc(c) / fromU8(f.name), f.size)) have += f.size;
+    if (files.empty() && legacyDisc(p.disc(c))) have = total;
+    // A file whose copy was interrupted is started again: its space comes back.
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(p.disc(c), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (it->path().extension() == ".part" && it->is_regular_file(e2)) sp.free += it->file_size(e2);
+    }
     sp.needed = (total > have ? total - have : 0) + kMargin;
     wchar_t root[MAX_PATH * 2];
     DWORD flags = 0;
@@ -435,11 +544,13 @@ void State::addLog(const std::string& line) {
 
 static std::wstring quote(const fs::path& p) { return L"\"" + p.wstring() + L"\""; }
 
-// Only one launcher at a time may change (or play from) a data folder.
+// Only one launcher at a time may change (or play from) a data folder. The
+// game inherits the handle, so the folder stays locked as long as it runs,
+// even when the launcher is closed meanwhile.
 class DataLock {
 public:
     explicit DataLock(const fs::path& dataDir) {
-        const fs::path f = dataDir / ".lock";
+        const fs::path f = dataDir / ".imbk-lock";
         h_ = CreateFileW(f.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
                          FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
         if (h_ != INVALID_HANDLE_VALUE) return;
@@ -449,6 +560,7 @@ public:
         fail(Err::NotWritable, "Cannot write to " + u8(dataDir) + " (Windows error " + std::to_string(e) + ")", u8(dataDir));
     }
     ~DataLock() { if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_); }
+    HANDLE handle() const { return h_; }
     DataLock(const DataLock&) = delete;
     DataLock& operator=(const DataLock&) = delete;
 
@@ -488,15 +600,18 @@ static int runProcess(const std::wstring& cmdline, const fs::path& cwd, State& s
         s.addLog("cannot start: " + toUtf8(cmdline));
         return kNotStarted;
     }
-    if (job) AssignProcessToJobObject(job, pi.hProcess);
-    ResumeThread(pi.hThread);
+    if (job && !AssignProcessToJobObject(job, pi.hProcess)) {  // then only the process itself can be ended
+        CloseHandle(job);
+        job = nullptr;
+    }
+    const bool started = ResumeThread(pi.hThread) != (DWORD)-1;
     std::string pending;
     char buf[4096];
     DWORD got = 0;
-    int result = 0;
+    int result = started ? 0 : kNotStarted;
     const ULONGLONG start = GetTickCount64();
     bool pipeOpen = true;
-    for (;;) {
+    while (started) {
         if (s.cancel) { result = kCancelled; break; }
         if (timeoutMs && GetTickCount64() - start > timeoutMs) { result = kTimedOut; break; }
         DWORD avail = 0;
@@ -521,7 +636,8 @@ static int runProcess(const std::wstring& cmdline, const fs::path& cwd, State& s
     if (result != 0) {
         if (job) TerminateJobObject(job, 1);
         else TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, 5000);
+        // The data folder must not be unlocked while the process may still write.
+        WaitForSingleObject(pi.hProcess, 60000);
     } else {
         DWORD code = 1;
         GetExitCodeProcess(pi.hProcess, &code);
@@ -545,7 +661,14 @@ static void stepVerify(const Paths& p, const Config& c, State& s) {
     const int rc = runProcess(quote(p.imbk) + L" verify " + quote(c.iso), {}, s,
                               [&](const std::string& l) { s.addLog(l); });
     checkCancel(s);
-    if (rc != 0) fail(Err::WrongDisc, "This disc image is not the supported release (Imabikiso, BLJM60042 01.00).", d.titleId);
+    if (rc == kNotStarted) fail(Err::NoTool, "imbk.exe does not start.", u8(p.imbk));
+    if (rc != 0) fail(Err::AlteredDisc, "This disc image differs from the supported release (Imabikiso, BLJM60042 01.00).", d.titleId);
+}
+
+// What the launcher deletes or fills must really be inside the data folder.
+static void refuseLinks(std::initializer_list<fs::path> dirs) {
+    for (const auto& d : dirs)
+        if (isLink(d)) fail(Err::OtherFolder, u8(d) + " is a link to another folder: remove it.", u8(d));
 }
 
 static void checkSpace(const Paths& p, const Config& c, const DiscInfo& d) {
@@ -558,15 +681,23 @@ static void checkSpace(const Paths& p, const Config& c, const DiscInfo& d) {
 
 static void stepUnpack(const Paths& p, const Config& c, State& s, Manifest& m, bool recheck) {
     const fs::path disc = p.disc(c);
+    refuseLinks({disc, c.dataDir / "lang"});
     const auto info = probeDisc(c.iso);
+    // Files may be replaced: the language views hold links to the old ones (and
+    // keep their space), so they go first and are rebuilt afterwards. A check
+    // that is interrupted leaves the disc usable but is not forgotten.
+    m.erasePrefix("lang.");
+    if (recheck) m.kv["check"] = "pending";
+    else m.erasePrefix("disc.");
+    m.save(p.manifest(c));
+    for (const char* l : kTranslations)
+        if (const auto root = p.langRoot(c, l); !removeTree(root)) fail(Err::Locked, "Cannot remove " + u8(root) + ": a file in it is in use.", u8(root));
     checkSpace(p, c, info);
     s.setStep(Step::Extract, recheck ? "Checking every game file" : "Extracting the game files (about 9 GB)", 0.f);
     std::error_code ec;
     fs::create_directories(disc, ec);
     if (ec) fail(Err::NotWritable, "Cannot create " + u8(disc), u8(c.dataDir));
-    m.erasePrefix("disc.");
-    m.save(p.manifest(c));
-    fs::remove(disc / ".imbk-complete", ec);  // marker of older launchers
+    if (!recheck) fs::remove(disc / ".imbk-complete", ec);  // marker of older launchers
     // Files are written under a temporary name and renamed when complete, so a
     // run that stops anywhere continues with the first missing file.
     const int rc = runProcess(quote(p.imbk) + L" unpack " + quote(c.iso) + L" " + quote(disc) + L" --progress --list " +
@@ -577,6 +708,7 @@ static void stepUnpack(const Paths& p, const Config& c, State& s, Manifest& m, b
                                   else s.addLog(l);
                               });
     checkCancel(s);
+    if (rc == kNotStarted) fail(Err::NoTool, "imbk.exe does not start.", u8(p.imbk));
     if (rc != 0) {
         checkSpace(p, c, info);
         fail(Err::Extract, "Extraction failed (exit code " + std::to_string(rc) + "). It will resume where it stopped.");
@@ -585,15 +717,17 @@ static void stepUnpack(const Paths& p, const Config& c, State& s, Manifest& m, b
     m.kv["disc.version"] = std::to_string(kDiscVersion);
     m.kv["disc.title"] = kTitleId;
     m.kv["disc.files"] = std::to_string(files.size());
+    m.kv.erase("check");
     if (!discCurrent(p, c, m)) fail(Err::Extract, "The extracted files are incomplete.");
     m.save(p.manifest(c));
+    fs::remove(disc / ".imbk-complete", ec);
 }
 
 // Takes over the files of a launcher that had no manifest yet.
 static bool adoptLegacy(const Paths& p, const Config& c, State& s, Manifest& m) {
     std::vector<ListedFile> files;
     if (!m.get("disc.version").empty() || !legacyDisc(p.disc(c), &files)) return false;
-    std::string list = std::string("# imbk file list 1 ") + kTitleId + "\n";
+    std::string list = std::string(kListHeader) + kTitleId + "\n";
     for (const auto& f : files) list += "-\t" + std::to_string(f.size) + "\t" + f.name + "\n";
     if (!writeAtomic(p.fileList(c), list)) return false;
     m.kv["disc.version"] = std::to_string(kDiscVersion);
@@ -605,7 +739,7 @@ static bool adoptLegacy(const Paths& p, const Config& c, State& s, Manifest& m) 
 }
 
 static void stepElf(const Paths& p, const Config& c, State& s, Manifest& m) {
-    const fs::path out = p.elf(c), tmp = c.dataDir / "tmp";
+    const fs::path out = p.elf(c), tmp = p.temp(c);
     s.setStep(Step::Program, "Preparing the game executable", -1.f);
     std::error_code ec;
     fs::path elf;
@@ -615,7 +749,7 @@ static void stepElf(const Paths& p, const Config& c, State& s, Manifest& m) {
     } else {
         if (c.rpcs3.empty() || !fs::exists(c.rpcs3, ec))
             fail(Err::NoDecrypter, "Choose rpcs3.exe (used once to decrypt EBOOT.BIN), or a decrypted EBOOT.ELF.", u8(c.rpcs3));
-        removeTree(tmp);
+        if (!removeTree(tmp)) fail(Err::Locked, "Cannot remove " + u8(tmp) + ": a file in it is in use.", u8(tmp));
         fs::create_directories(tmp);
         const fs::path bin = tmp / "EBOOT.BIN";
         fs::copy_file(p.disc(c) / "PS3_GAME" / "USRDIR" / "EBOOT.BIN", bin, fs::copy_options::overwrite_existing);
@@ -642,12 +776,13 @@ static void stepElf(const Paths& p, const Config& c, State& s, Manifest& m) {
 
 // A directory junction (no admin rights needed, unlike symbolic links).
 static bool createJunction(const fs::path& link, const fs::path& target) {
+    const std::wstring print = fs::absolute(target).wstring();
+    const std::wstring sub = L"\\??\\" + print;
+    if (16 + (sub.size() + print.size() + 2) * 2 > MAXIMUM_REPARSE_DATA_BUFFER_SIZE) return false;
     if (!CreateDirectoryW(link.c_str(), nullptr)) return false;
     HANDLE h = CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (h == INVALID_HANDLE_VALUE) { RemoveDirectoryW(link.c_str()); return false; }
-    const std::wstring print = fs::absolute(target).wstring();
-    const std::wstring sub = L"\\??\\" + print;
     const WORD subBytes = (WORD)(sub.size() * 2), printBytes = (WORD)(print.size() * 2);
     const WORD dataLen = (WORD)(8 + subBytes + 2 + printBytes + 2);
     std::vector<BYTE> buf(8 + dataLen, 0);
@@ -671,19 +806,16 @@ static bool createJunction(const fs::path& link, const fs::path& target) {
 // A per-language disc view: every directory is a junction to the extracted
 // disc except those on the way to the one patched archive, whose files are
 // hard links. Nothing of the 9 GB is copied; it needs NTFS (checked beforehand).
-static void mirror(const fs::path& src, const fs::path& dst, const fs::path& keepRel, const fs::path& rel, State& s) {
+static void mirror(const fs::path& src, const fs::path& dst, const fs::path& rel, State& s) {
     fs::create_directories(dst);
     for (const auto& e : fs::directory_iterator(src)) {
-        const fs::path r = rel / e.path().filename();
-        const fs::path t = dst / e.path().filename();
+        const fs::path name = e.path().filename(), r = rel / name, t = dst / name;
         checkCancel(s);
-        bool onPath = false;
-        for (fs::path q = keepRel.parent_path(); !q.empty() && q != q.root_path(); q = q.parent_path())
-            if (q == r) onPath = true;
-        if (e.is_directory() && onPath) {
-            mirror(e.path(), t, keepRel, r, s);
+        if (e.is_directory() && leadsToPatched(r)) {
+            mirror(e.path(), t, r, s);
             continue;
         }
+        if (!e.is_directory() && leftover(name)) continue;
         if (e.is_directory()) {
             if (!createJunction(t, e.path())) fail(Err::NotNtfs, "Cannot create a folder junction in " + u8(dst) + " (NTFS needed).", u8(dst.root_path()));
         } else if (!CreateHardLinkW(t.c_str(), e.path().c_str(), nullptr)) {
@@ -732,23 +864,32 @@ static void stepLanguage(const Paths& p, const Config& c, State& s, Manifest& m)
         fail(Err::NotNtfs, "The translation needs the data folder on an NTFS drive.", u8(fs::absolute(c.dataDir).root_path()));
     // Always rebuilt from scratch: it takes a second or two, and a view that is
     // half old and half new cannot happen. The manifest vouches for it last.
+    refuseLinks({c.dataDir / "lang", root});
     m.erasePrefix("lang." + l + ".");
     m.save(p.manifest(c));
     if (!removeTree(root)) fail(Err::Locked, "Cannot replace " + u8(root) + ": a file in it is in use.", u8(root));
-    mirror(p.disc(c), p.langDisc(c, l), kPatched, {}, s);
+    mirror(p.disc(c), p.langDisc(c, l), {}, s);
     checkCancel(s);
+    // The patch is written into the view, never through a link into the disc.
+    for (fs::path rel = kPatched.parent_path(); ; rel = rel.parent_path()) {
+        if (!isRealDir(p.langDisc(c, l) / rel)) fail(Err::Internal, u8(p.langDisc(c, l) / rel) + " is not a folder of its own.");
+        if (rel.empty()) break;
+    }
     // The untouched script comes from the extracted disc, so the image is not needed any more.
     const int rc = runProcess(quote(p.imbk) + L" patch " + quote(p.disc(c)) + L" " + quote(story) + L" " + quote(p.langDisc(c, l)),
                               {}, s, [&](const std::string& x) { s.addLog(x); });
     checkCancel(s);
+    if (rc == kNotStarted) fail(Err::NoTool, "imbk.exe does not start.", u8(p.imbk));
     if (rc != 0) fail(Err::Patch, "Applying the translation failed (see the log).");
     applyMenu(p.langDir / l / "menu.tsv", p.elf(c), p.langElf(c, l));
     const std::string k = "lang." + l + ".";
     m.kv[k + "version"] = std::to_string(kViewVersion);
     m.kv[k + "folder"] = u8(c.dataDir);
     m.kv[k + "source"] = langSource(p, l);
+    m.kv[k + "archive"] = sha256File(p.langDisc(c, l) / kPatched);
     m.kv[k + "archive_size"] = std::to_string(fs::file_size(p.langDisc(c, l) / kPatched));
     m.kv[k + "program"] = cachedSha(p.langElf(c, l));
+    if (!langCurrent(p, c, m, true)) fail(Err::Patch, "The prepared files cannot be read back.");
     m.save(p.manifest(c));
 }
 
@@ -773,6 +914,7 @@ static void runWorker(State& s, std::atomic<bool>& flag, std::function<void()> w
             s.step = "Stopped";
         }
         flag = false;
+        ++s.finished;  // last: whoever sees it also sees the result and the flag
     }).detach();
 }
 
@@ -795,32 +937,38 @@ static void openLog(const Paths& p, State& s) {
     std::ofstream(s.logFile, std::ios::binary | std::ios::trunc);
 }
 
-void startInstall(const Paths& p, const Config& c, State& s, bool recheck) {
-    if (s.busy.exchange(true)) return;
+static void checkFolder(const Config& c) {
+    if (inspectFolder(c.dataDir) == Folder::Other)
+        fail(Err::OtherFolder, u8(c.dataDir) + " holds other files. Choose an empty folder.", u8(c.dataDir));
+}
+
+bool startInstall(const Paths& p, const Config& c, State& s, bool recheck) {
+    if (s.gameRunning || s.busy.exchange(true)) return false;
     resetErrors(s);
     runWorker(s, s.busy, [p, c, &s, recheck] {
         openLog(p, s);
         std::error_code ec;
         if (!fs::exists(p.imbk, ec)) fail(Err::NoTool, "imbk.exe is missing next to the launcher.", u8(p.imbk));
+        checkFolder(c);
         fs::create_directories(c.dataDir, ec);
         if (ec) fail(Err::NotWritable, "Cannot create " + u8(c.dataDir), u8(c.dataDir));
         const DataLock lock(c.dataDir);
         auto m = Manifest::load(p.manifest(c));
-        bool disc = discCurrent(p, c, m) || adoptLegacy(p, c, s, m);
+        if (m.kv.empty()) m.save(p.manifest(c));  // from here on the folder is ours
+        const bool disc = discCurrent(p, c, m) || adoptLegacy(p, c, s, m);
         if (!disc || recheck) {
             if (c.iso.empty() || !fs::exists(c.iso, ec))
                 fail(Err::NoIso, "Choose your Imabikiso disc image (.iso) first.", u8(c.iso));
             stepVerify(p, c, s);
-            // A replaced file leaves the language views linked to the old one.
-            if (recheck) m.erasePrefix("lang.");
-            stepUnpack(p, c, s, m, recheck);
+            stepUnpack(p, c, s, m, recheck || m.get("check") == "pending");
         }
         if (cachedSha(p.elf(c)) != kElfSha256) stepElf(p, c, s, m);
-        if (!langCurrent(p, c, m)) stepLanguage(p, c, s, m);
+        if (!langCurrent(p, c, m, true)) stepLanguage(p, c, s, m);
         if (!fs::exists(p.game, ec))
             fail(Err::NoGameExe, "Game files ready, but game\\ImabikisoPC.exe is missing next to the launcher.", u8(p.game));
         s.setStep(Step::Done, "Ready to play", 1.f);
     });
+    return true;
 }
 
 // ---------------------------------------------------------------- play ------
@@ -861,7 +1009,8 @@ public:
             wchar_t cls[64] = L"";
             GetWindowThreadProcessId(h, &pid);
             GetClassNameW(h, cls, 64);
-            if (pid != f.pid || !IsWindowVisible(h) || wcscmp(cls, L"ConsoleWindowClass") == 0) return TRUE;
+            // The runtime's picture window (ps3recomp_d3d12), not a message box or a console.
+            if (pid != f.pid || !IsWindowVisible(h) || wcsncmp(cls, L"ps3recomp", 9) != 0) return TRUE;
             f.found = h;
             return FALSE;
         }, (LPARAM)&f);
@@ -898,19 +1047,19 @@ private:
     HWND backdrop_ = nullptr;
 };
 
-void startPlay(const Paths& p, const Config& c, State& s) {
-    if (s.busy || s.gameRunning.exchange(true)) return;
+bool startPlay(const Paths& p, const Config& c, State& s) {
+    if (s.busy || s.gameRunning.exchange(true)) return false;
     resetErrors(s);
     runWorker(s, s.gameRunning, [p, c, &s] {
         std::error_code ec;
         if (!fs::exists(p.game, ec)) fail(Err::NoGameExe, "game\\ImabikisoPC.exe is missing next to the launcher.", u8(p.game));
-        if (!fs::exists(c.dataDir, ec)) fail(Err::NotInstalled, "The game is not installed yet.");
+        if (inspectFolder(c.dataDir) != Folder::Ours) fail(Err::NotInstalled, "The game is not installed yet.");
         const DataLock lock(c.dataDir);
         {
             auto m = Manifest::load(p.manifest(c));
             const bool disc = discCurrent(p, c, m) || adoptLegacy(p, c, s, m);
             if (!disc || cachedSha(p.elf(c)) != kElfSha256) fail(Err::NotInstalled, "The game is not (completely) installed.");
-            if (!langCurrent(p, c, m)) stepLanguage(p, c, s, m);
+            if (!langCurrent(p, c, m, true)) stepLanguage(p, c, s, m);
         }
         const bool ja = c.language == "ja";
         const fs::path vfs = ja ? p.disc(c) : p.langDisc(c, c.language);
@@ -939,17 +1088,31 @@ void startPlay(const Paths& p, const Config& c, State& s) {
             return h == INVALID_HANDLE_VALUE ? nullptr : h;  // the game runs without a log rather than not at all
         };
         const HANDLE out = openLogFile("game.out.txt"), err = openLogFile("game.err.txt");
-        STARTUPINFOW si{};
-        si.cb = sizeof si;
+        // The game gets its logs and the folder's lock, and no other handle of ours.
+        SetHandleInformation(lock.handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        std::vector<HANDLE> inherit{lock.handle()};
+        for (const HANDLE h : {out, err}) if (h) inherit.push_back(h);
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        std::vector<char> attributes(size);
+        STARTUPINFOEXW six{};
+        six.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)attributes.data();
+        const bool listed = InitializeProcThreadAttributeList(six.lpAttributeList, 1, 0, &size) &&
+                            UpdateProcThreadAttribute(six.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
+                                                      inherit.size() * sizeof(HANDLE), nullptr, nullptr);
+        STARTUPINFOW& si = six.StartupInfo;
+        si.cb = listed ? sizeof six : sizeof si;
         si.dwFlags = STARTF_USESTDHANDLES;
         si.hStdOutput = out;
         si.hStdError = err;
         PROCESS_INFORMATION pi{};
         std::wstring cmd = quote(p.game) + L" " + quote(elf);
         s.setStep(Step::Done, "Starting the game (" + c.language + ")", 1.f);
-        const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+        const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
+                                       CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | (listed ? EXTENDED_STARTUPINFO_PRESENT : 0),
                                        (LPVOID)env.c_str(), profile.c_str(), &si, &pi);
         const DWORD why = ok ? 0 : GetLastError();
+        if (listed) DeleteProcThreadAttributeList(six.lpAttributeList);
         if (out) CloseHandle(out);
         if (err) CloseHandle(err);
         if (!ok) fail(Err::GameStart, "Cannot start game\\ImabikisoPC.exe (Windows error " + std::to_string(why) + ")", std::to_string(why));
@@ -976,6 +1139,7 @@ void startPlay(const Paths& p, const Config& c, State& s) {
         if (code != 0) fail(Err::GameCrash, msg, hex);
         s.addLog(msg);
     });
+    return true;
 }
 
 void openFolder(const fs::path& dir) {
