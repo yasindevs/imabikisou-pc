@@ -105,6 +105,7 @@ struct Status {
     bool langReady = false;   // the selected language matches the shipped translation
     bool gameExe = false;     // game/ImabikisoPC.exe is present
     bool legacy = false;      // extracted by an older launcher: can be adopted without copying again
+    bool wholeStory = false;  // the shipped translation is more than a sample of the first scenes
     bool checkPending = false; // a check of every file was started and did not reach the end
     bool copied() const { return discReady || legacy; }           // the disc image is not needed any more
     bool playable() const { return copied() && elfReady; }

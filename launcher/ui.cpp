@@ -266,7 +266,7 @@ void home() {
     const int pick = choice("language", {tr(T::English), japanese()}, ja ? 1 : 0, kLeft, y + 414, idle);
     if (pick >= 0) { v.cfg.language = pick == 1 ? "ja" : "en"; a.languageChanged = a.configChanged = true; }
     say(F.note, kLeft, y + 450, v.status.gameExe ? kFaint : kEmber,
-        v.status.gameExe ? tr(ja ? T::JapaneseNote : T::EnglishNote) : tr(T::MissingGame), 300);
+        v.status.gameExe ? tr(ja ? T::JapaneseNote : v.status.wholeStory ? T::EnglishNoteAll : T::EnglishNote) : tr(T::MissingGame), 300);
 
     const float by = C.H - 176;
     if (link("settings", tr(T::Settings), kLeft, by)) a.go = Page::Settings;

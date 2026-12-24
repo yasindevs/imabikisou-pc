@@ -16,6 +16,7 @@ namespace launcher {
     X(JapaneseFallback, "Japanese", "Japonais")                                                                       \
     X(EnglishNote, "Machine translation. Only the first scenes for now.",                                             \
       "Traduction automatique. Seulement les premières scènes pour l’instant.")                                       \
+    X(EnglishNoteAll, "Machine translation of the whole game.", "Traduction automatique de tout le jeu.")             \
     X(JapaneseNote, "The original text of the disc.", "Le texte d’origine du disque.")                                \
     X(Settings, "Settings", "Réglages")                                                                               \
     X(Saves, "Saves", "Sauvegardes")                                                                                  \

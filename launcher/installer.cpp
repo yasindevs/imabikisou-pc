@@ -423,6 +423,8 @@ Status queryStatus(const Paths& p, const Config& c) {
     Status st;
     std::error_code ec;
     st.gameExe = fs::exists(p.game, ec);
+    const auto story = fs::file_size(p.langDir / kTranslations[0] / "story.tsv", ec);
+    st.wholeStory = !ec && story > 500'000;  // the complete script takes over a megabyte
     if (c.dataDir.empty()) return st;
     const auto m = Manifest::load(p.manifest(c));
     st.discReady = discCurrent(p, c, m);
@@ -1017,7 +1019,7 @@ public:
             wchar_t cls[64] = L"";
             GetWindowThreadProcessId(h, &pid);
             GetClassNameW(h, cls, 64);
-            // The runtime's picture window (ps3recomp_d3d12), not a message box or a console.
+            // The runtime's picture window (ps3recomp_null or _d3d12), not a message box or a console.
             if (pid != f.pid || !IsWindowVisible(h) || wcsncmp(cls, L"ps3recomp", 9) != 0) return TRUE;
             f.found = h;
             return FALSE;

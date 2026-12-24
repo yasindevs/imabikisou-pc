@@ -660,6 +660,7 @@ int capture(HINSTANCE inst, const fs::path& dir, const fs::path& disc) {
         {"19-problem-paused", 1280, 720, 1, true, [](ui::View& v) { v.page = ui::Page::Problem; v.err = Err::Cancelled; }},
         {"20-problem-crash", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Problem; v.err = Err::GameCrash; v.errDetail = "0xC0000005"; }},
         {"21-home-4k-200", 3840, 2160, 2, true, installed},
+        {"31-home-whole-story", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.status.wholeStory = true; }},
         {"22-home-ultrawide", 2560, 1080, 1, true, installed},
         {"23-home-small", 940, 540, 1, true, installed},
         {"24-home-4x3", 1200, 900, 1, true, installed},
