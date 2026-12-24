@@ -34,7 +34,7 @@ python tools/translation/testdisc.py --disc out/disc --out out/translation-en/di
     --imbk imbk --iso "Imabikisou (Japan).iso" --lines out/translation-en/story.en.game.tsv [--start LABEL]
 ```
 
-`batches.py`, `run_codex.py`, `mark.py`, `build.py` and `check.py` take `--work` and `--lines`. Everything can be
+`batches.py`, `run_codex.py`, `mark.py`, `harmonize.py`, `build.py` and `check.py` take `--work` and `--lines`. Everything can be
 stopped and resumed: `state.json` records which batch is done, by whom, and whether it was reviewed. Files in
 `en/` are merged in name order, so a later file (`r0001.tsv`, `z-fixes.tsv`) overrides earlier lines.
 
