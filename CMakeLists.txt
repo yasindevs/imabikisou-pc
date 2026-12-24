@@ -64,7 +64,24 @@ if(WIN32)
   else()
     target_compile_options(imgui PRIVATE -w)
   endif()
-  add_executable(ImabikisoLauncher WIN32 launcher/main.cpp launcher/installer.cpp)
+  enable_language(RC)
+  add_executable(ImabikisoLauncher WIN32
+    launcher/main.cpp launcher/ui.cpp launcher/gfx.cpp launcher/text.cpp launcher/installer.cpp
+    launcher/launcher.rc launcher/launcher.manifest)
+  set_source_files_properties(launcher/gfx.cpp PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/scene.hlsl.inc)
   add_dependencies(ImabikisoLauncher imbk)
-  target_link_libraries(ImabikisoLauncher PRIVATE imgui d3d11 dxgi d3dcompiler dwmapi bcrypt ole32 shell32)
+  target_link_libraries(ImabikisoLauncher PRIVATE imbk_core imgui d3d11 dxgi d3dcompiler dwmapi bcrypt ole32 shell32
+    shlwapi windowscodecs)
+
+  # `cmake --build <dir> --target launcher_package` assembles the folder to
+  # distribute, checks that nothing in it comes from the game, and zips it.
+  add_custom_target(launcher_package
+    COMMAND ${CMAKE_COMMAND}
+      -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
+      -DLAUNCHER=$<TARGET_FILE:ImabikisoLauncher>
+      -DIMBK=$<TARGET_FILE:imbk>
+      -DOUT=${CMAKE_BINARY_DIR}/dist
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_launcher.cmake
+    DEPENDS ImabikisoLauncher imbk
+    VERBATIM)
 endif()

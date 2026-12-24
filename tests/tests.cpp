@@ -51,7 +51,34 @@ void appendStr(Bytes& b, std::string_view s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
-void testCrc32() { CHECK(crc32(ByteSpan(reinterpret_cast<const std::uint8_t*>("123456789"), 9)) == 0xCBF43926); }
+void testCrc32() {
+    CHECK(crc32(ByteSpan(reinterpret_cast<const std::uint8_t*>("123456789"), 9)) == 0xCBF43926);
+    // The 8-byte blocks and the byte-by-byte tail must agree however the data is split.
+    Bytes b(1000);
+    for (std::size_t i = 0; i < b.size(); ++i) b[i] = static_cast<std::uint8_t>(i * 37 + 11);
+    std::uint32_t bytewise = 0;
+    for (const auto& x : b) bytewise = crc32(ByteSpan(&x, 1), bytewise);
+    CHECK(crc32(b) == bytewise);
+    CHECK(crc32(ByteSpan(b).subspan(13), crc32(ByteSpan(b).first(13))) == bytewise);
+}
+
+void testCopyTo() {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "imbk_test_copy";
+    fs::create_directories(dir);
+    const auto a = dir / "a", b = dir / "b", link = dir / "link";
+    fs::remove(b); fs::remove(link);
+    std::ofstream(a, std::ios::binary) << "new contents";
+    std::ofstream(b, std::ios::binary) << "old";
+    fs::create_hard_link(b, link);
+    std::size_t seen = 0;
+    const auto crc = Slice::wholeFile(a).copyTo(b, [&](std::size_t n) { seen += n; });
+    CHECK(seen == 12 && crc == Slice::wholeFile(a).crc());
+    CHECK(Slice::wholeFile(b).readAll() == Slice::wholeFile(a).readAll());
+    CHECK(fs::file_size(link) == 3); // the other name of the old file keeps its contents
+    CHECK(!fs::exists(dir / "b.part"));
+    fs::remove(a); fs::remove(b); fs::remove(link); fs::remove(dir);
+}
 
 void testSjis() {
     const Bytes a = {0x82, 0xA0, 0x81, 0x42}; // "あ。"
@@ -328,7 +355,7 @@ void testAfsRebuild() {
 
 int main() {
     const std::pair<const char*, std::function<void()>> tests[] = {
-        {"crc32", testCrc32}, {"sjis", testSjis}, {"sfo", testSfo}, {"afs", testAfs}, {"sn4", testSn4}, {"sns", testSns}, {"sns container", testSnsContainer}, {"encode line", testEncodeLine}, {"sns patch", testSnsPatch}, {"afs rebuild", testAfsRebuild},
+        {"crc32", testCrc32}, {"copy", testCopyTo}, {"sjis", testSjis}, {"sfo", testSfo}, {"afs", testAfs}, {"sn4", testSn4}, {"sns", testSns}, {"sns container", testSnsContainer}, {"encode line", testEncodeLine}, {"sns patch", testSnsPatch}, {"afs rebuild", testAfsRebuild},
     };
     for (const auto& [name, fn] : tests) {
         try {

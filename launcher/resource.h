@@ -1,0 +1,7 @@
+#pragma once
+#define IDI_LAUNCHER 1
+#define IDR_FONT_MEDIUM 101
+#define IDR_FONT_SEMIBOLD 102
+
+#define LAUNCHER_VERSION "0.2.0"
+#define LAUNCHER_VERSION_NUMBERS 0, 2, 0, 0

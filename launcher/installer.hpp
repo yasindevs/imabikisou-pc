@@ -1,13 +1,15 @@
 // Headless side of the launcher: settings, the install steps and the game
-// process. The UI (main.cpp) only reads State and calls the entry points; all
-// long work runs on a worker thread and reports through State.
+// process. The UI only reads State and calls the entry points; all long work
+// runs on a worker thread and reports through State.
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace launcher {
 
@@ -19,12 +21,16 @@ struct Config {
     fs::path rpcs3;        // rpcs3.exe, used once to decrypt EBOOT.BIN
     fs::path eboot;        // or an already decrypted EBOOT.ELF
     fs::path dataDir;      // extracted disc and prepared languages
-    std::string language = "en"; // "ja" or "en"
+    std::string language = "en"; // game text: "ja" or "en"
+    std::string uiLanguage = "auto"; // launcher: "auto" (follows Windows), "fr" or "en"
     bool vsync = false;
     bool mute = false;
+    bool fullscreen = false;
+    int windowW = 0, windowH = 0; // launcher window, in 96-dpi units; 0 = default
+    bool windowMax = false;
 
     static Config load(const fs::path& file);
-    void save(const fs::path& file) const;
+    bool save(const fs::path& file) const; // atomic; false when the folder is not writable
 };
 
 // Where everything lives, derived from the launcher's own folder.
@@ -40,38 +46,93 @@ struct Paths {
     static Paths fromExe();
     fs::path disc(const Config& c) const { return c.dataDir / "disc"; }
     fs::path elf(const Config& c) const { return c.dataDir / "EBOOT.ELF"; }
-    fs::path langDisc(const Config& c, const std::string& l) const { return c.dataDir / "lang" / l / "disc"; }
-    fs::path langElf(const Config& c, const std::string& l) const { return c.dataDir / "lang" / l / "EBOOT.ELF"; }
+    fs::path manifest(const Config& c) const { return c.dataDir / "install.ini"; }
+    fs::path fileList(const Config& c) const { return c.dataDir / "disc.files"; }
+    fs::path langRoot(const Config& c, const std::string& l) const { return c.dataDir / "lang" / l; }
+    fs::path langDisc(const Config& c, const std::string& l) const { return langRoot(c, l) / "disc"; }
+    fs::path langElf(const Config& c, const std::string& l) const { return langRoot(c, l) / "EBOOT.ELF"; }
+    fs::path saves(const Config& c) const { return profiles / c.language / "gamedata"; }
+};
+
+// The parts of an installation, in order.
+enum class Step { None, Check, Extract, Program, Language, Done };
+
+// Why something stopped. The UI has a sentence for each; `State::error` keeps
+// the technical text for the log.
+enum class Err {
+    None, Cancelled, Internal,
+    NoIso, NotADisc, Encrypted, WrongDisc,          // the disc image
+    NoTool, NotWritable, NoSpace, NotNtfs, Busy, Locked, // the launcher's folder and the data folder
+    Extract,                                        // copying the disc
+    NoDecrypter, DecryptTimeout, DecryptFailed, WrongElf, // the program
+    LangFiles, Patch,                               // the translation
+    NotInstalled, NoGameExe, GameStart, GameCrash,  // playing
 };
 
 // Progress shared with the UI. Guarded by `mu` except the atomics.
 struct State {
     std::mutex mu;
-    std::string step;              // current step, for the progress line
+    std::string step;              // current step, for the console
     float progress = 0.f;          // 0..1 within the step, <0 = indeterminate
     std::deque<std::string> log;   // recent lines (bounded)
-    size_t dropped = 0;            // lines removed from the front so far
+    std::size_t dropped = 0;            // lines removed from the front so far
     std::string error;             // last failure, empty on success
+    Err err = Err::None;
+    std::string errDetail;         // path or value the message talks about
+    Step stage = Step::None;
+    std::uint64_t bytesDone = 0, bytesTotal = 0; // Extract only
+    double extractStart = 0;       // seconds, for the remaining time
+    std::uint64_t bytesAtStart = 0;
+    fs::path logFile;              // install.log, also receives every line
     std::atomic<bool> busy{false};
     std::atomic<bool> cancel{false};
     std::atomic<bool> gameRunning{false};
 
-    void setStep(const std::string& s, float p = -1.f);
+    void setStep(Step st, const std::string& s, float p = -1.f);
     void setProgress(float p);
+    void setBytes(std::uint64_t done, std::uint64_t total);
     void addLog(const std::string& line);
 };
 
-// What is already prepared on disk.
+// What is already prepared on disk. Computed from the install manifest and the
+// files themselves, never from a bare marker.
 struct Status {
-    bool discReady = false;   // data/disc holds the extracted game
-    bool elfReady = false;    // data/EBOOT.ELF is the supported decrypted executable
-    bool langReady = false;   // the selected language is prepared (always true for "ja")
+    bool discReady = false;   // every extracted file is there with its size
+    bool elfReady = false;    // EBOOT.ELF is the supported decrypted executable
+    bool langReady = false;   // the selected language matches the shipped translation
     bool gameExe = false;     // game/ImabikisoPC.exe is present
+    bool legacy = false;      // extracted by an older launcher: can be adopted without copying again
+    bool installed() const { return discReady && elfReady; }
+    bool ready() const { return installed() && langReady && gameExe; }
 };
 Status queryStatus(const Paths& p, const Config& c);
 
+// Quick look at a disc image (no full verification).
+struct DiscInfo {
+    Err err = Err::NoIso;
+    std::string titleId, version;
+    std::uint64_t bytes = 0;  // total size of its files
+    std::size_t files = 0;
+};
+DiscInfo probeDisc(const fs::path& iso);
+// PIC1.PNG and similar, from the installed disc or straight from the image.
+std::vector<std::uint8_t> readDiscFile(const fs::path& isoOrDir, const char* name);
+
+// EBOOT.ELF is the supported decrypted program.
+bool isSupportedElf(const fs::path& file);
+
+// Disk space for the data folder (works before it exists).
+struct Space {
+    std::uint64_t needed = 0, free = 0;
+    bool ntfs = true;
+};
+Space querySpace(const Paths& p, const Config& c, const DiscInfo& disc);
+
 // Worker entry points; each starts a thread and returns at once.
-void startInstall(const Paths& p, const Config& c, State& s);
+// Install does only what is missing or out of date. `recheck` also compares
+// every extracted file with its checksum and replaces damaged ones.
+void startInstall(const Paths& p, const Config& c, State& s, bool recheck = false);
+// Prepares the language first when the shipped translation has changed.
 void startPlay(const Paths& p, const Config& c, State& s);
 
 // Helpers for the UI.
@@ -81,5 +142,6 @@ void openFolder(const fs::path& dir);
 
 // Supported input: SHA-256 of the decrypted EBOOT.ELF of BLJM60042 v01.00.
 constexpr const char* kElfSha256 = "735d34f943b13788a7a776226181e1ae456b0bcaf3e6e495f6f542bb3fd143db";
+constexpr const char* kTitleId = "BLJM60042";
 
 } // namespace launcher
