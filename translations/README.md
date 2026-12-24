@@ -23,4 +23,4 @@ python tools/export_translation.py translations/en/preview.json out/english.tsv 
 
 `font_adv.log` holds the dialogue font's advance widths, measured on your machine by running the native port once with `FONT_ADV_DUMP=1` (keep the `[font-adv] ... scale=48.00` line). `imbk sns layout` tells where each line starts (new page, new line, or continuing the previous text). The width model was fitted on 15 observed breaks: advances rounded up to whole pixels, 24 px per space, a 1022.5 px line. When one extra space is needed to force the break, the next line starts with a one-space indent. The prologue font has limited accented Latin coverage.
 
-Next: glossary, context-aware batching, broader machine translation, UI inventory and in-game review. Human corrections are welcome. Draft-entry coverage and reviewed translation quality must be tracked separately.
+A draft of the whole script can be produced locally with [`tools/translation`](../tools/translation/README.md); it is not part of this repository. Next: UI inventory and human review. Human corrections are welcome. Draft-entry coverage and reviewed translation quality must be tracked separately.

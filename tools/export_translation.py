@@ -11,7 +11,8 @@ the native port once with FONT_ADV_DUMP=1 and keep the
 
 --layout LAYOUT_TSV (from `imbk sns layout <game>`) says where each entry
 starts: on a new page, a new line, or right after the previous text. Without
-it every entry is assumed to start a line.
+it every entry is assumed to start a line. Text that continues a line gets the
+joining space Japanese does not have; choice menu items are laid out alone.
 """
 import argparse
 import json
@@ -35,7 +36,9 @@ args=p.parse_args()
 entries=json.loads(args.input.read_text(encoding='utf-8'))
 if not isinstance(entries,dict): p.error('Expected an object mapping stable IDs to text.')
 
-TAG=re.compile(r'<[0-9A-Fa-f]{2}:[0-9A-Fa-f]*>|\\n')
+TAG=re.compile(r'<[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]*)?>|\\n')
+DASH=re.compile(r'<3F:([0-9A-Fa-f]{2})[0-9A-Fa-f]*>')  # the engine draws a dash this many glyphs long
+OPTION=re.compile(r'_SEL_[0-9]{2}[A-Z]_[0-9]{4}_[0-9]{2}#')  # a menu item, not part of the running text
 LEAD=re.compile(r'(?:\\n|<[0-9A-Fa-f]{2}:[0-9A-Fa-f]*>)*')
 
 def load_advances(path, scale):
@@ -48,7 +51,8 @@ def load_advances(path, scale):
 def wrap(text, x, adv, space, limit):
     """Pad so that no word is cut by the engine's break; returns (text, end x)."""
     def width(word):
-        return sum(space if c==' ' else adv.get(c, args.scale) for c in TAG.sub('', word))
+        dashes=sum(int(n,16) for n in DASH.findall(word))*args.scale
+        return dashes+sum(space if c==' ' else adv.get(c, args.scale) for c in TAG.sub('', word))
     lead=LEAD.match(text).group(0)
     if '\\n' in lead: x=0.0
     out=lead
@@ -72,10 +76,6 @@ def wrap(text, x, adv, space, limit):
         if x>limit: x=w                  # an over-long word broke anyway; rough
     return out,x
 
-def scene(key):
-    # S00A_0000_0310_CALL02#0 -> S00A_0000_0310
-    return '_'.join(key.split('#')[0].split('_')[:3])
-
 adv=load_advances(args.wrap,args.scale) if args.wrap else None
 space=args.space_width if args.space_width is not None else args.scale/2
 order=[]; breaks={}
@@ -88,20 +88,29 @@ for key,value in entries.items():
     if not key or key.startswith('#') or any(c in key for c in '\r\n\t'): p.error('Invalid script ID.')
     if any(c in value for c in '\r\n\t'): p.error('Use literal \\n / \\t escapes inside script text.')
 
+def joins(text):
+    """Whether continued text needs a space before it (the Japanese original has none to copy)."""
+    first=TAG.sub('',text)[:1]
+    return bool(first) and not text.startswith((' ','\\n')) and first not in ',.;:!?)'
+
 out={}
 if adv:
-    # Walk entries in script order so a continued line knows where it starts.
-    # "cont" carries on from the previous translated entry of the same scene.
-    # Choice outcomes (labels with _SEL_) continue that line too, but they are
-    # alternatives: the text after them continues from the entry before.
+    # Walk entries in script order so a continued line knows where it starts. "cont" carries on from the
+    # previous entry when that one is translated. Menu items (choices) are drawn on their own: the text after
+    # them carries on from the entry before the menu.
     end={}; prev=None
     for key in order+[k for k in entries if k not in breaks]:
-        if key not in entries or key in out: continue
-        choice='_SEL_' in key
-        x=0.0
-        if breaks.get(key)=='cont' and prev and (choice or scene(prev)==scene(key)): x=end[prev]
-        out[key],end[key]=wrap(entries[key],x,adv,space,args.line_width)
-        if not choice: prev=key
+        option=bool(OPTION.search(key))
+        if key not in entries:
+            if not option: prev=None
+            continue
+        if key in out: continue
+        text=entries[key]; x=0.0
+        if not option and breaks.get(key)=='cont' and prev:
+            x=end[prev]
+            if x>0 and joins(text): text=' '+text
+        out[key],end[key]=wrap(text,x,adv,space,args.line_width)
+        if not option: prev=key
 else:
     out=dict(entries)
 lines=[key+'\t'+out[key] for key in entries]
