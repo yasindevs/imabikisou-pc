@@ -53,3 +53,12 @@ Tab separated. A rule is checked per page, since one sentence is often split ove
 <text in the Japanese source>	<regular expression the English of that page must match>
 !	<regular expression the English must never match>
 ```
+
+## Interface texts
+
+The labels, dialogs and titles built into the program are listed in `menu.tsv` (file offset, size, English). Check
+one against your own decrypted `EBOOT.ELF`: room of each string, strings sharing their tail, nothing left behind.
+
+```sh
+python tools/translation/check_menu.py --elf EBOOT.ELF --menu menu.tsv
+```
