@@ -1,6 +1,6 @@
 # Native PC port integration
 
-This is the hand-maintained integration layer for the ps3recomp-based Imabikisō port. It runs locally recompiled original game code; it does not use a custom replacement engine. The local development build reaches the opening and classroom, but audio/movie issues remain.
+This is the hand-maintained integration layer for the ps3recomp-based Imabikisō port. It runs locally recompiled original game code; it does not use a custom replacement engine. **The sources here are older than the version shown on the front page**: the newest work (mouse, controllers, PC options, English text layout) has not been published yet.
 
 ## Source-only prerequisites
 
@@ -53,7 +53,7 @@ cmake --build build-native
 
 `RECOMP_DIR` must contain `ppu_recomp.h` and its generated translation units. `SPU_DIR` must match the SDK-generated per-image layout, including dispatch/table files. Build output: `build-native/audio-preview/ImabikisoPC.exe`.
 
-The public runner is copied from the working prototype with SDK includes made independent of the developer's drive layout. Its clean-clone build remains a roadmap item. Do not confuse patch-application checks with a native rebuild.
+The public runner is copied from the working prototype with SDK includes made independent of the developer's drive layout. Its build from a clean clone has not been validated. Do not confuse patch-application checks with a native rebuild.
 
 ## Run on Windows
 

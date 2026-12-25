@@ -1,23 +1,17 @@
-# Suggested GitHub repository settings
+# GitHub page settings
 
-Repository name: `imabikisou-pc`
+The text and pictures used for the repository page. Changing this file changes nothing by itself.
 
-Description:
+**Repository name:** `imabikisou-pc` (keep it: the game's Discord button links to this address)
 
-> Experimental Imabikisō PS3-to-PC recompilation using ps3recomp, with script tools and an AI-assisted English machine-translation preview.
+**Description**
 
-Suggested topics:
+> Imabikisō Enhanced Edition: a fan-made PC edition of the PS3 horror visual novel, in English. Bring your own disc. Unofficial.
 
-`imabikisou` `ps3` `static-recompilation` `ps3recomp` `visual-novel` `horror` `game-preservation` `machine-translation` `cpp` `windows`
+**Topics**
 
-The root README is the GitHub landing page. Its progress graphic is a local PNG so it does not depend on an external badge service. Do not enable GitHub Pages unless a separate hosted website is wanted.
+`imabikisou` `visual-novel` `sound-novel` `horror` `ps3` `static-recompilation` `ps3recomp` `fan-translation` `machine-translation` `game-preservation` `windows` `cpp`
 
-Before the first publication, review the source diff and third-party notices. Exclude private game files, generated PPU/SPU code and local build artifacts. The public native integration has not yet been validated through a clean-clone full build; keep that limitation visible.
+**Social preview image** (Settings > General > Social preview): [`docs/assets/social-preview-1280x640.png`](assets/social-preview-1280x640.png)
 
-Suggested first update title: **Opening scenes running on PC + early English machine-translation preview**.
-
-Suggested short announcement:
-
-> We are working on an experimental native PC recompilation of Imabikisō using ps3recomp, with assistance from ChatGPT/Codex and Claude Opus. The prototype reaches the opening classroom scene and displays a small English machine-translation draft. Audio crackling and movie stutters remain, and the rest of the game has not been validated. The repository contains tools and integration sources, with no game files included.
-
-These are prepared settings and copy, not a record of publication. No remote repository or post was created by preparing these files.
+The logo and this image are our own drawings. They contain nothing from the game.

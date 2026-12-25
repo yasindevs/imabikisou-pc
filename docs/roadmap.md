@@ -1,65 +1,40 @@
-# Roadmap and progress methodology
+# Roadmap
 
-Snapshot: 14 October 2026. No release date is promised.
+As of 25 December 2026. No dates are promised.
+
+## Done
+
+- The game starts, plays its videos with sound in step, saves and loads.
+- The whole story script (19,018 entries) has an English draft made by AI. Menus, flowchart titles, recaps and videos are covered too.
+- English text wraps between words, and voiced lines are shown.
+- PlayStation 5 and Xbox controllers, keyboard and mouse.
+- PC options in the game, full screen, Discord status.
+- A launcher that prepares the game from your own disc image, with nothing else to find.
+
+## Next
+
+- A first download, tried on more than one PC.
+- Publishing the newest source code, which is ahead of this repository.
+
+## Later
+
+- Playing every route to the end, and fixing what turns up. So far only some scenes have been tested.
+- Reading the English text through and correcting it.
+- Buttons you can remap freely, and PlayStation 5 controllers in the launcher.
+- The skipped frames in the opening video and the rare small gaps in the sound.
 
 ## How the percentages work
 
-The figures describe estimated engineering readiness within each workstream. They are manually assessed milestones, not measurements of game-wide correctness. The prototype has only been exercised through the opening and first classroom.
+They are planning estimates, judged by hand from what has been tested. They are not a measure of how much of the story has been played, and not a release date. The weights are the same as in October, so the two totals can be compared.
 
-| Workstream | Estimate | Weight in overall score |
-|---|---:|---:|
-| Boot & runtime | 90% | 10% |
-| Graphics & pacing | 75% | 20% |
-| Input & save/load | 65% | 10% |
-| Audio | 55% | 15% |
-| Movies | 70% | 15% |
-| Full-game validation | 10% | 20% |
-| English story coverage | 33 / 19,018 = 0.17% draft | 10% |
+| Area | October | Now | Weight | Why, and what is left |
+|---|---:|---:|---:|---|
+| Starting and running | 90% | 95% | 10% | Installs from nothing and runs as one Windows program. Only one PC tried so far. |
+| Picture and smoothness | 75% | 85% | 20% | About 59 images per second in the scenes tested, 60 being the goal. One short pause on the very first start. Many effects not seen yet. |
+| Controls, saving, loading | 65% | 85% | 10% | Controllers, keyboard, mouse, saves tested. No free remapping, and the mouse cannot point in a few screens. |
+| Sound | 55% | 75% | 15% | Crackling gone. A few gaps of 5 to 16 ms per minute remain. |
+| Videos | 70% | 85% | 15% | In step with the sound, with subtitles. The opening skips a few frames. |
+| Testing the whole game | 10% | 15% | 20% | The opening, some scenes, choices and menus. No route played from start to end. |
+| English story, first draft | 0.17% | 100% | 10% | 19,018 of 19,018 entries drafted by AI. No person has read them all. |
 
-Overall = sum(estimate × weight) / sum(weights), rounded: **51%**. Translation coverage counts draft entries, not reviewed quality. The chart's remaining portion means work not yet considered ready, including untested behavior. It is not a prediction of hours remaining.
-
-Edit `docs/progress.json`, then run `python tools/render_progress.py` to regenerate the chart (Pillow required). The README table and prose must be updated with the same evidence. Do not increase a percentage solely because FPS increased.
-
-## 1. Stable opening
-
-- [x] Pass startup barriers and early callbacks.
-- [x] Display fonts and first story scenes.
-- [x] Repair confirmation input and initial save naming.
-- [x] Separate display clock from GPU work and remove duplicate presentations.
-- [ ] Remove upstream PCM interruptions from the opening jingle.
-- [ ] Meet movie decode deadlines without pausing sound.
-- [ ] Repeat the same test sequence without diagnostic overhead and retain comparison logs.
-
-Exit criterion: a reproducible opening-to-classroom run with responsive controls, correct text, stable presentation and no audible crackling. This milestone is **not complete**.
-
-## 2. Playthrough validation
-
-- [ ] Inventory scenes, routes and choices; track tested versus untested paths.
-- [ ] Check backgrounds, overlays, transitions and special effects.
-- [ ] Validate multiple save slots, reloads and longer sessions.
-- [ ] Diagnose remaining freezes and crashes with reproducible steps.
-
-Exit criterion: documented full-route testing rather than extrapolation from the prologue.
-
-## 3. English machine-translation preview
-
-- [x] Export stable script IDs and rebuild the archive with structural verification.
-- [x] Load a separate English preview with isolated save/settings files.
-- [x] Render 33 draft entries and 27 menu/dialog labels in the local prototype.
-- [ ] Inventory text baked into UI images.
-- [ ] Establish a glossary, context grouping and machine-translation workflow.
-- [ ] Translate the main script in batches while preserving control tags.
-- [ ] Review text layout, choices, missing glyphs and terminology in-game.
-
-Exit criterion: explicitly labeled machine-translated coverage with technical validation. Human linguistic review is separate from entry counts.
-
-## 4. Reproducible developer build and release preparation
-
-- [x] Prepare public integration sources and a runtime patch with a pinned upstream base.
-- [x] Check that the patch applies to that base.
-- [ ] Rebuild the native port from a clean clone and privately regenerated inputs.
-- [ ] Automate the local input-generation workflow and document exact PPU/SPU steps.
-- [ ] Define a release package that excludes all game content.
-- [ ] Record a progress video and publish release notes describing unresolved issues.
-
-The current build worked in the development checkout. That does not yet establish a clean-clone native build.
+The total is the weighted average, rounded: **51%** in October, **72%** now. To update it, edit [`progress.json`](progress.json) and this table, then run `python tools/render_progress.py` (needs Pillow).

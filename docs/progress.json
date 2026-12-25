@@ -1,44 +1,14 @@
 {
-  "updated": "2026-10-15",
-  "method": "Weighted planning estimates, not measured game-wide compatibility.",
-  "translation_total": 19018,
-  "translation_draft": 33,
-  "ui_labels_draft": 27,
+  "updated": "2026-12-25",
+  "previous_update": "2026-10-15",
+  "method": "Weighted planning estimates with the same weights as in October, not measured game-wide compatibility.",
   "streams": [
-    {
-      "label": "Boot & runtime",
-      "percent": 90,
-      "weight": 10
-    },
-    {
-      "label": "Graphics & pacing",
-      "percent": 75,
-      "weight": 20
-    },
-    {
-      "label": "Input & save/load",
-      "percent": 65,
-      "weight": 10
-    },
-    {
-      "label": "Audio",
-      "percent": 55,
-      "weight": 15
-    },
-    {
-      "label": "Movies",
-      "percent": 70,
-      "weight": 15
-    },
-    {
-      "label": "Full-game validation",
-      "percent": 10,
-      "weight": 20
-    },
-    {
-      "label": "English story draft",
-      "percent": 0.1735198233252708,
-      "weight": 10
-    }
+    { "label": "Starting and running", "percent": 95, "previous": 90, "weight": 10 },
+    { "label": "Picture and smoothness", "percent": 85, "previous": 75, "weight": 20 },
+    { "label": "Controls, saving, loading", "percent": 85, "previous": 65, "weight": 10 },
+    { "label": "Sound", "percent": 75, "previous": 55, "weight": 15 },
+    { "label": "Videos", "percent": 85, "previous": 70, "weight": 15 },
+    { "label": "Testing the whole game", "percent": 15, "previous": 10, "weight": 20 },
+    { "label": "English story, first draft", "percent": 100, "previous": 0.17, "weight": 10 }
   ]
 }

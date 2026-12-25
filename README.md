@@ -1,104 +1,98 @@
 <div align="center">
 
-# Imabikisō · PC Recompilation
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-horizontal-on-dark.png">
+  <img src="docs/assets/logo-horizontal-on-light.png" alt="Imabikisō Enhanced Edition" width="560">
+</picture>
 
-**Bringing 忌火起草 to PC, with an experimental machine-translated English edition.**
+**A fan-made PC edition of a Japanese horror visual novel, in English.**
 
-An independent, community-led project built with [ps3recomp](https://github.com/sp00nznet/ps3recomp).
+Windows · Bring your own disc · Unofficial · Estimated progress: 72% · Download: coming
 
-**Windows prototype · Early scenes running · English preview · Work in progress**
-
-[Screenshots](#screenshots) · [Progress](#progress) · [What works](#what-works-today) · [Build & source](#code-and-building) · [English translation](#english-machine-translation) · [Roadmap](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
+[What's new](#whats-new-in-this-version) · [What you need](#what-you-need) · [Progress](#where-it-stands) · [Roadmap](docs/roadmap.md)
 
 </div>
 
----
+![Title screen with the Enhanced Edition mention](docs/screenshots/01-title.png)
 
-Imabikisō is a Japanese horror visual novel from Chunsoft. This project explores running the PS3 release **BLJM60042 / 01.00** as a native PC program through static recompilation, alongside tools for extracting, understanding and patching its scripts.
+*Imabikisō* (忌火起草) is a sound novel by Chunsoft, released on PlayStation 3 and never published in English. This project turns the PS3 disc you own into a PC game, with an English translation, modern controls and its own launcher.
 
-**The port uses the original game's code recompiled through ps3recomp.** The earlier custom C++ engine experiment was abandoned and is no longer part of the current source tree. The goal is to preserve the original engine and behavior; complete fidelity has not yet been achieved or verified. The remaining C++ archive/script tools support extraction and translation rather than replacing the game engine.
+It is made by fans. It is not an official release, a remaster or a remake: the story, artwork, voices and music are the original ones.
 
-The current prototype boots, renders the opening and reaches the first classroom narration. A separate English preview replaces some menus and opening text. **This is an experimental developer build, not a finished port or a verified full playthrough.**
+## What it adds
 
-No game executable, generated game code, disc image, fonts, sound or video is included. You need your own game dump and locally generated files to build and run the native port.
+- **English text.** The whole story script, the menus, the flowchart, the recaps, and subtitles for videos. Lines that the original only speaks aloud are also written on screen, in step with the voice.
+- **Japanese stays available.** Pick the language in the launcher. Each one keeps its own saves.
+- **Your controls.** PlayStation 5 and Xbox controllers, keyboard, or mouse alone. The button pictures follow the device in your hands, and you choose which button confirms.
+- **PC options inside the game.** Full screen, window size, vertical sync, volume, subtitles, Discord status.
+- **A launcher.** It checks your disc image, prepares everything once, then it is just Play. In English and French.
 
-## Screenshots
-
-Actual captures from the native PC prototype, showing the **English machine-translation draft**. The title logo remains Japanese. Captured on 14 October 2026; click an image for the full 1280 × 720 PNG.
-
-| English title menu | Opening prologue |
+| An early scene | The game's settings |
 |:---:|:---:|
-| [![Title screen with New Game and Continue in English](docs/screenshots/01-english-menu.png)](docs/screenshots/01-english-menu.png) | [![Opening scene displaying Why me in English](docs/screenshots/02-prologue-why-me.png)](docs/screenshots/02-prologue-why-me.png) |
-| **New Game / Continue** | **“Why me……?”** |
+| ![An early scene in English](docs/screenshots/02-early-scene.png) | ![The settings page in English](docs/screenshots/03-settings.png) |
+| **PC options** | **The launcher** |
+| ![The PC options page](docs/screenshots/04-pc-options.png) | ![The launcher](docs/screenshots/05-launcher.png) |
 
-| Prologue narration | First classroom text |
-|:---:|:---:|
-| [![Prologue displaying A hallucination. It has to be.](docs/screenshots/03-prologue-hallucination.png)](docs/screenshots/03-prologue-hallucination.png) | [![School scene with the first classroom narration in English](docs/screenshots/04-classroom-english.png)](docs/screenshots/04-classroom-english.png) |
-| **“A hallucination. It has to be.”** | **First classroom narration rendered in English** |
+## What's new in this version
 
-[Full-resolution gallery and captions](docs/screenshots/README.md). These stills show rendering and text only; occasional audio gaps remain.
+*25 December 2026.* The previous version of this page, in October, showed a prototype that reached the first classroom. It has since become the Enhanced Edition:
 
-## Progress
+| | October prototype | Now |
+|---|---|---|
+| **English story** | 33 lines out of 19,018 | All 19,018, as an AI draft |
+| **Menus and videos** | 27 labels | Menus, flowchart and recaps in English, subtitles on the videos |
+| **Voice-only lines** | Heard, never written | Written on screen, in step with the voice |
+| **Controls** | Keyboard and basic controller support | PlayStation 5 and Xbox controllers, keyboard, mouse |
+| **PC options** | None | Full screen, window size, vertical sync, volume, subtitles, Discord status |
+| **Setting it up** | Your disc image, plus RPCS3 to find yourself | Your disc image: the launcher fetches the rest |
+| **Opening video** | Picture up to 8 seconds behind the sound | Picture and sound in step |
+| **Freezes** | The game could stop for good when the PC was very busy | Cause found and fixed |
 
-![Development progress: estimated overall engineering readiness 51%; detailed breakdown below](docs/assets/progress.png)
+## What you need
 
-**Updated: 15 October 2026.** The chart is a planning estimate based on the milestones below. It is **not** an automated compatibility score, a percentage of the story that is playable, or a release-date prediction. Full-game compatibility remains largely untested.
+- Your own copy of the Japanese PS3 game (**BLJM60042**, version 01.00) as a decrypted disc image. No game file is offered here, so please don't ask for one.
+- An internet connection for the first setup: the launcher downloads the free emulator [RPCS3](https://rpcs3.net/), uses it once to prepare the game program, then deletes it. That step needs the Microsoft Visual C++ runtime, which many PCs already have; the launcher tells you if it is missing.
+- Windows 10 or 11, 64-bit.
+- A processor with AVX2 and a graphics card that supports DirectX 12.
+- About 10 GB free on an NTFS drive, besides the disc image itself.
 
-| Workstream | Estimate | Current evidence | Still to do |
-|---|---:|---|---|
-| Boot & runtime | 90% | Startup, system callbacks, fonts and initial loading run | Regression tests and less common system paths |
-| Graphics & pacing | 75% | Opening and classroom render at ~60 presentations/s; NV0039 buffer copies implemented (fixes the purple/green panorama scenes); glyphs no longer drawn into the game's text atlas (fixes striped/ghost letters) | Wider effects coverage, scene regressions |
-| Input & save/load | 65% | Keyboard/controller confirmation and early save/load exercised | Longer sessions, all menus and save-slot edge cases |
-| Audio | 55% | Mixer consumes guest blocks on a steady 5.33 ms clock (half-written blocks gone); SPU busy-waits removed | Occasional voice starvation, longer-session checks |
-| Movies | 70% | All movies (MPEG-1 1280x720) decoded natively on the PC and handed to Sofdec; logo jingle in sync, decode tasks ~0.3 ms instead of ~50 ms | Alpha/effect movies and seamless loops across many scenes still to be checked |
-| Full-game validation | 10% | Opening and first classroom tested | Branches, routes, endings, long-session stability |
-| English story coverage | 0.17% draft | 33 of 19,018 exported script entries; 27 UI labels separately | Machine translation, layout checks, context and terminology review |
+**There is no download yet: it is coming.** This page will link to it when it is ready.
 
-Overall **51%** is a weighted planning score, rounded to a whole number. It deliberately gives substantial weight to audio, movies and full-game testing. [Weights and definitions](docs/roadmap.md#how-the-percentages-work) · [Source data](docs/progress.json).
+## Where it stands
 
-## What works today
+![Estimated overall progress: 72%, up from 51% in October. Starting and running 95%, picture and smoothness 85%, controls, saving and loading 85%, sound 75%, videos 85%, testing the whole game 15%, English story first draft 100%.](docs/assets/progress.png)
 
-- PS3 startup proceeds through the early initialization barriers and system callbacks.
-- The live renderer displays the opening, backgrounds and first story text.
-- Font handling, text encoding and callback thread-local state have been corrected for the tested paths.
-- Input responds after a pad capability structure fix. Japanese confirmation uses **Circle**.
-- Early save data is written and loaded with the correct filename.
-- A separate English preview displays the title-menu labels, prologue and first classroom lines.
-- The script tools can read archives, export stable text IDs and rebuild a translated script archive with structural checks.
+The game runs, and it is still being tested. These figures are our own estimates, made the same way as in October: [how they are worked out](docs/roadmap.md#how-the-percentages-work).
 
-## Known problems
+- **Translation:** all 19,018 entries of the story script have an English draft. It was made by AI, and no person has read it all through. Expect odd phrasing and mistakes.
+- **Tested:** the opening, some scenes, choices, menus, saving and loading. **The game has not been played from start to end**, so later chapters may still freeze or show something wrong.
+- **Known flaws:** the opening video skips a few frames, there are rare tiny gaps in the sound, and long flowchart titles are cut short.
+- **Picture:** the original 1280 × 720, scaled to your screen. Only the menu pictures that held Japanese words were redrawn, in English; nothing is upscaled.
+- **Not tried yet:** other PCs than the developer's, and an Xbox controller by hand (a PlayStation 5 controller was used, over Bluetooth).
 
-**Occasional audio gaps remain.** Crackling is largely gone since the mixer was paced, but a voice stream can still briefly starve. Movies are decoded natively and played smoothly in the scenes tested; alpha/effect movies elsewhere are unchecked. One freeze was seen once when the opening movie started from the title screen (an SPU decode task was halted); it did not reproduce in later runs.
+The [roadmap](docs/roadmap.md) lists what comes next.
 
-The rest of the game has not been validated. Later effects, menus, choices, routes and long sessions may expose rendering errors, freezes or crashes. Some UI text is stored in images and remains Japanese. There is no release date yet.
+## How it is made
 
-See the [roadmap](docs/roadmap.md) for the next milestones and what must pass before a playable release.
+The PS3 program is translated ahead of time into a Windows program, a method called static recompilation, with [ps3recomp](https://github.com/sp00nznet/ps3recomp). The original game logic runs as it is. Around it, this project adds its own code for videos, English text layout, controls, the options page and the launcher.
 
-## English machine translation
+This is a human-directed project built with a lot of help from AI: **Claude** (Anthropic) and **Codex** (OpenAI) for code, reverse engineering and testing, and AI models for the English translation. Neither company endorses it.
 
-The planned English edition will use **machine translation assisted by AI**. It will be labeled as such; it is not an official localization or a professional human translation.
+<details>
+<summary><b>For developers</b></summary>
 
-The current preview contains **33 draft script entries and 27 menu/dialog labels**. That is a small technical and layout test, not a translated game. Story coverage is calculated from the 19,018 exported main-script entries; menu labels are counted separately because the full UI inventory is not complete.
-
-The intended workflow is to translate by stable script ID, preserve control instructions, use a consistent glossary, and check the result in-game for overflow, missing glyphs and broken choices. Human corrections are welcome. The English files load from a separate local preview directory with separate saves/settings.
-
-[English preview text](translations/en/preview.json) · [Translation workflow](translations/README.md) · [Patching documentation](docs/patching.md)
-
-## Code and building
-
-| Directory | Contents |
+| Folder | Contents |
 |---|---|
-| [`src/`](src/) | Supporting C++ archive, script and translation tools |
-| [`native/`](native/) | Native port runner, ABI bridges and CMake integration |
-| [`launcher/`](launcher/) | Windows launcher: setup from your own disc image, language choice, settings, Play |
-| [`patches/ps3recomp/`](patches/ps3recomp/) | Local runtime/lifter fixes against a pinned upstream commit |
-| [`translations/`](translations/) | English draft text and workflow |
-| [`docs/`](docs/) | Format research, progress data and technical notes |
-| [`tools/`](tools/) | Progress-chart generation and diagnostics |
+| [`src/`](src/) | `imbk`, a command-line tool that reads the disc's archives and scripts and applies a translation |
+| [`native/`](native/) | The code around the recompiled game, and how to build it |
+| [`launcher/`](launcher/) | The Windows launcher |
+| [`patches/ps3recomp/`](patches/ps3recomp/) | Our changes to ps3recomp, against a pinned version |
+| [`translations/`](translations/) | An early sample of the English text, and the workflow |
+| [`docs/`](docs/) | Notes on the game's file formats |
 
-### Build the asset and translation tools
+The code here is behind the version described above: the newest work has not been published yet. The recompiled game code is never included.
 
-Requirements: CMake 3.20+, a C++20 compiler and Ninja (or another CMake generator). Non-Windows builds also need Iconv.
+Build the tools with CMake 3.20+, a C++20 compiler and Ninja:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -106,41 +100,18 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-```sh
-imbk verify "Imabikisou (Japan).iso"
-imbk sns text "Imabikisou (Japan).iso" out/lines.tsv
-imbk unpack "Imabikisou (Japan).iso" out/disc
-imbk patch "Imabikisou (Japan).iso" out/translation.tsv out/disc
-```
+For the game itself, see [native/README.md](native/README.md).
 
-These commands build the supporting tools, **not the native game executable**. The native game uses the ps3recomp integration below; there is no custom replacement-engine target.
+</details>
 
-### Build the native port
+## Helping
 
-The tested configuration is **Windows x64, Direct3D 12, clang-cl and an AVX2-capable CPU**. Other configurations are not validated by this project.
+Bug reports and corrections to the English text are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please never upload game files, extracted text or generated game code.
 
-The public sources require your locally decrypted ELF and locally lifted PPU/SPU sources; those are intentionally excluded. The SDK changes are pinned to `a2c20108af45174dbb7d3e2f87f6acaaef09c6b4`. This is a developer workflow, not a one-click installer.
+## Credits
 
-Follow [native/README.md](native/README.md) for patch application, private inputs, configuration and controls.
+- **Chunsoft**, who made Imabikisō, and **SEGA**, who published it.
+- **sp00nznet and the ps3recomp contributors**, for the tool that makes this possible.
+- [pl_mpeg](https://github.com/phoboslab/pl_mpeg), [Dear ImGui](https://github.com/ocornut/imgui) and the EB Garamond typeface.
 
-## Next milestones
-
-- [ ] Eliminate the reproducible audio interruptions in the opening jingle.
-- [ ] Keep movie decoding and sound synchronized through demanding sections.
-- [ ] Validate longer play sessions, choices and save/load regressions.
-- [ ] Extend the English machine-translation pipeline with glossary and layout checks.
-- [ ] Record a representative progress video with the current limitations clearly identified.
-
-## People, tools and acknowledgements
-
-This is a human-directed project developed with assistance from **ChatGPT / Codex (OpenAI)** and **Claude Opus (Anthropic)** for code, reverse-engineering analysis, debugging and translation experiments. AI assistance does not imply endorsement by either company, and generated suggestions still need testing and review.
-
-Special thanks to **sp00nznet and the ps3recomp contributors** for the recompilation framework, and to the original creators of Imabikisō. Additional testing, technical contributions and corrections are welcome.
-
-## License and game files
-
-Project code is MIT-licensed; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). Imabikisō and its content belong to their respective rights holders. This is an unofficial project with no affiliation or endorsement.
-
-The gameplay screenshots document the prototype. The underlying game artwork and logo remain the property of their respective rights holders and are not covered by the project's MIT code license.
-
-Please do not upload game files, extracted assets, complete script dumps or generated game sources to issues or pull requests.
+**Not affiliated with or endorsed by SEGA or Spike Chunsoft.** Imabikisō, its artwork and its logo belong to their owners; the screenshots only show the project at work. The project's own code is under the [MIT license](LICENSE), with [third-party notices](THIRD_PARTY_NOTICES.md).
