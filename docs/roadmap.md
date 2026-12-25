@@ -37,4 +37,4 @@ They are planning estimates, judged by hand from what has been tested. They are 
 | Testing the whole game | 10% | 15% | 20% | The opening, some scenes, choices and menus. No route played from start to end. |
 | English story, first draft | 0.17% | 100% | 10% | 19,018 of 19,018 entries drafted by AI. No person has read them all. |
 
-The total is the weighted average, rounded: **51%** in October, **72%** now. To update it, edit [`progress.json`](progress.json) and this table, then run `python tools/render_progress.py` (needs Pillow).
+The total is the weighted average, rounded: **51%** in October, **72%** now. To update it, edit [`progress.json`](progress.json) and this table, then run `python tools/render_progress.py` (needs Pillow). The chart carries its date in its name: update the link in the README and delete the old picture.

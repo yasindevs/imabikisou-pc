@@ -60,7 +60,7 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## Where it stands
 
-![Estimated overall progress: 72%, up from 51% in October. Starting and running 95%, picture and smoothness 85%, controls, saving and loading 85%, sound 75%, videos 85%, testing the whole game 15%, English story first draft 100%.](docs/assets/progress.png)
+![Estimated overall progress: 72%, up from 51% in October. Starting and running 95%, picture and smoothness 85%, controls, saving and loading 85%, sound 75%, videos 85%, testing the whole game 15%, English story first draft 100%.](docs/assets/progress-2026-12-25.png)
 
 The game runs, and it is still being tested. These figures are our own estimates, made the same way as in October: [how they are worked out](docs/roadmap.md#how-the-percentages-work).
 

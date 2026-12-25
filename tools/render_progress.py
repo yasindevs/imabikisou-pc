@@ -1,4 +1,5 @@
-"""Regenerate docs/assets/progress.png from docs/progress.json (needs Pillow)."""
+"""Regenerate docs/assets/progress-<date>.png from docs/progress.json (needs Pillow).
+The date is in the name so that browsers never show an older chart kept in their cache."""
 from pathlib import Path
 import json
 from PIL import Image, ImageDraw, ImageFont
@@ -43,6 +44,6 @@ for i, s in enumerate(streams):
 y = H - 44
 box(X0, y - 9, X0 + 34, y + 9, EMBER, 4); text(X0 + 46, y + 8, '25 December 2026', 'text', 22, SOFT)
 box(X0 + 262, y - 15, X0 + 266, y + 15, MARK, 2); text(X0 + 280, y + 8, '15 October 2026', 'text', 22, SOFT)
-out = ROOT / 'docs/assets/progress.png'; out.parent.mkdir(parents=True, exist_ok=True)
+out = ROOT / f"docs/assets/progress-{data['updated']}.png"; out.parent.mkdir(parents=True, exist_ok=True)
 img.resize((W, H), Image.LANCZOS).save(out, optimize=True)
 print(f'{out.name}: {before}% -> {now}%')
