@@ -20,6 +20,7 @@ As of 25 December 2026. No dates are promised.
 
 - Playing every route to the end, and fixing what turns up. So far only some scenes have been tested.
 - Reading the English text through and correcting it.
+- Accented letters, so that the game can be translated into more languages.
 - Buttons you can remap freely, and PlayStation 5 controllers in the launcher.
 - The skipped frames in the opening video and the rare small gaps in the sound.
 

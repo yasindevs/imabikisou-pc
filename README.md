@@ -106,7 +106,11 @@ For the game itself, see [native/README.md](native/README.md).
 
 ## Helping
 
-Bug reports and corrections to the English text are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please never upload game files, extracted text or generated game code.
+Bug reports and corrections to the English text are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Want to make your own translation?** The tools here export the Japanese story script from your own copy of the game and put your text back in: [how to do it](docs/patching.md). Accented letters do not show up in the game yet.
+
+Please never upload game files, extracted text or generated game code.
 
 ## Credits
 

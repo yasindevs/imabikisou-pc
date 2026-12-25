@@ -1,99 +1,119 @@
-# Patcher le texte et tester dans RPCS3
+# Making your own translation
 
-## Marche à suivre
+You can export the whole Japanese story script from **your own copy of the game**, translate it, and put your text
+back in. The script itself is not in this repository. Please don't upload it, in full or in large parts: share your
+translated lines with their IDs instead.
+
+## Before you start
+
+- **It covers the story only:** 19,018 lines. The menus, the flowchart titles and the video subtitles are handled
+  separately, and there is no public tool for them yet.
+- **Accented letters do not show up yet.** Tested in the PC version on 25 December 2026: `é`, `ñ`, `ã`, `ü`, `ł`, `¿`,
+  `«` and the like leave a blank space, in the prologue and in the normal text box. English works. A translation into
+  a language that needs these letters will not read properly until this is fixed.
+- **The launcher only offers English and Japanese.** To see your own translation today, use RPCS3 as shown below.
+
+## What you need
+
+- The Japanese PS3 game (**BLJM60042**, version 01.00) as a decrypted disc image.
+- `imbk`, the command-line tool of this repository. It needs CMake 3.20+, a C++20 compiler and Ninja:
+
+  ```sh
+  cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+  cmake --build build --target imbk
+  ```
+
+- [RPCS3](https://rpcs3.net) and about 10 GB of free space, to try the result.
+
+## Steps
 
 ```sh
-# 1. Copier le disque dans un dossier que RPCS3 peut lancer (≈ 9,6 Go, une seule fois)
+# 1. Copy the disc into a folder RPCS3 can start (about 9.6 GB, only once)
 imbk unpack "Imabikisou (Japan).iso" out/disc
 
-# 2. Exporter les lignes, puis éditer une copie (ne garder que les lignes modifiées suffit)
+# 2. Export the lines, then edit a copy (you can keep only the lines you changed)
 imbk sns text "Imabikisou (Japan).iso" out/lines.tsv
 
-# 3. Appliquer les traductions au dossier (toujours à partir de l'ISO d'origine)
-imbk patch "Imabikisou (Japan).iso" out/ma_traduction.tsv out/disc
+# 3. Put your translation into the folder (always starting from the original disc image)
+imbk patch "Imabikisou (Japan).iso" out/my_translation.tsv out/disc
 
-# 4. Lancer le jeu
+# 4. Start the game
 rpcs3.exe "out/disc/PS3_GAME/USRDIR/EBOOT.BIN"
 ```
 
-`imbk patch` ne réécrit que `out/disc/PS3_GAME/USRDIR/data/chunk/residentchunk.afs`. Pour revenir au texte
-d'origine, il suffit de relancer `imbk patch` avec un fichier vide.
+`imbk patch` only rewrites `out/disc/PS3_GAME/USRDIR/data/chunk/residentchunk.afs`. Your disc image is never changed.
+To go back to the original text, run `imbk patch` again with an empty file.
 
-## Format du fichier de traduction
+## The translation file
 
-Le fichier est en UTF-8 et contient une ligne par entrée : `<id>`, une tabulation, puis le texte. Les lignes vides
-et celles qui commencent par `#` sont ignorées. Les lignes absentes du fichier gardent leur texte d'origine.
+A UTF-8 text file with one entry per line: `<id>`, a tab, then the text. Empty lines and lines starting with `#` are
+ignored. Any line you leave out keeps its original text.
 
-Dans le texte :
+Inside the text:
 
-| Écriture | Effet |
+| Written as | Effect |
 |---|---|
-| `\n` | retour à la ligne (instruction `1A`) |
-| `\t`, `\\` | tabulation, barre oblique inverse |
-| `<ruby:lecture>` | furigana, placé avant le texte qu'il annote |
-| `<name:00>` | insère le nom du personnage n° 00 (`00` = le héros) |
-| `<XX>` / `<XX:hex>` | n'importe quelle autre instruction (pauses `<29:…>`, `<3F:…>`…) : à conserver telle quelle |
+| `\n` | New line (instruction `1A`). Keep it only at the start of an entry, where the original has it: in the middle of a sentence the game ignores it and glues the two words together |
+| `\t`, `\\` | Tab, backslash |
+| `<ruby:reading>` | Furigana, placed before the text it belongs to |
+| `<name:00>` | Inserts the name of character number 00 (`00` is the hero) |
+| `<XX>` / `<XX:hex>` | Any other instruction (pauses `<29:…>`, `<3F:…>`…): keep it exactly as it is |
 
-Un `<` qui n'ouvre pas une balise valide est écrit tel quel.
+A `<` that does not open a valid tag is written as it is.
 
-## Ce que vérifie `imbk patch`
+## What `imbk patch` checks
 
-Le patch n'est écrit **que si tout est cohérent** :
+Nothing is written **unless everything is consistent**:
 
-- chaque identifiant existe ;
-- le script modifié se relit, et tous les labels pointent sur une instruction ;
-- chaque ligne se relit **exactement** comme dans le fichier de traduction. Par exemple, une balise `<17>`
-  (attente) ajoutée au milieu d'une ligne la couperait en deux et décalerait les identifiants : c'est refusé ;
-- la taille du script ne dépasse pas le tampon du jeu (0x2EE000 = 3 072 000 octets, d'après le chargeur de l'EBOOT).
-  Le script d'origine fait 2 416 367 octets, ce qui laisse environ 640 Ko de marge.
+- every ID exists;
+- the changed script can be read back, and every label points to an instruction;
+- every line reads back **exactly** as in your file. For example, a `<17>` tag (wait) added in the middle of a line
+  would cut it in two and shift the IDs, so it is refused;
+- the script still fits in the game's memory: 3,072,000 bytes at most (0x2EE000, from the game's loader). The original
+  takes 2,416,367 bytes, which leaves about 640 KB.
 
-En interne : les lignes modifiées sont réencodées, les cibles des labels, les tailles des 60 fichiers, le
-répertoire du conteneur et les pointeurs vers les tables de ressources sont recalculés, puis le script est
-rechiffré et `residentchunk.afs` est reconstruit avec la même disposition (reconstruit sans modification, il est
-identique à l'original octet pour octet).
+These checks cannot tell whether a sentence is right, or whether it looks good on screen.
 
-## Démarrer directement à une scène (tests)
+What happens inside: the changed lines are encoded again; the label targets, the sizes of the 60 files, the container's
+directory and the pointers to the resource tables are recalculated; then the script is encrypted again and
+`residentchunk.afs` is rebuilt with the same layout. Rebuilt without any change, it is identical to the original, byte
+for byte.
+
+## Layout tips
+
+- The game cuts long lines by width, not between words. [`translations/README.md`](../translations/README.md) shows how
+  to pad English lines so that words stay whole.
+- In the film-like scenes, such as the prologue, each sentence has a fixed place on screen (instruction `12`: `u16 x,
+  u16 y`, big-endian, before the `1F` block). A translation longer than the original wraps onto a second line and
+  overlaps the next sentence. Keep these sentences short.
+- Avoid full-width letters and digits (`ＡＢＣ ａｂｃ １２３`). In RPCS3 a line using them made the game much slower to
+  start: about 95 seconds to reach the auto-save notice. The exact cause is not known.
+
+## Starting at a given scene (for testing)
 
 ```sh
 imbk patch "Imabikisou (Japan).iso" out/test.tsv out/disc --start S00A_0000_0000
 ```
 
-Le script de démarrage (`TOP_0000_0100` dans `scenario_top.xml`) initialise les réglages, puis saute (`4A`) à
-l'aiguillage `S00A_0000_PROLOGUE_GOAROUND_CHK`. Celui-ci prépare la scène (`96`, `1E`, `4E`), puis se branche
-(`49`) soit vers `S00A_0000_0000` (prologue sauté), soit vers `S00A_0000_PROLOGUE_0100` (prologue joué).
-`--start` redirige uniquement cette seconde branche vers le label choisi : le jeu passe donc par sa propre
-préparation. Les flags normalement posés par les scènes sautées ne le sont pas : c'est fait pour tester le texte,
-pas pour jouer. Sans `--start`, le jeu retrouve son démarrage normal.
+New Game then jumps to the label you choose. The flags that the skipped scenes would have set are missing: this is
+meant for checking text, not for playing. Run the command again without `--start` to get the normal start back.
 
-> Première version (abandonnée) : rediriger directement le saut `4A` du script de démarrage. Écran noir après le
-> logo Sega, sans erreur dans le log : la scène démarrait sans la préparation de l'aiguillage.
+How it works: the startup script (`TOP_0000_0100` in `scenario_top.xml`) prepares the settings, then jumps (`4A`) to
+`S00A_0000_PROLOGUE_GOAROUND_CHK`. That part prepares the scene (`96`, `1E`, `4E`), then branches (`49`) either to
+`S00A_0000_0000` (prologue skipped) or to `S00A_0000_PROLOGUE_0100` (prologue played). `--start` only redirects this
+second branch, so the game still goes through its own preparation. An earlier attempt redirected the `4A` jump itself:
+the scene started without that preparation, and the screen stayed black after the Sega logo.
 
-## Résultats des tests dans RPCS3
+## What has been tested
 
-Test 1 (prologue, 14/10/2026) :
+| Test | Result |
+|---|---|
+| Replaced text shows up, and the game goes on to the next scenes (RPCS3, 14 October 2026) | ✅ |
+| English letters, digits and punctuation | ✅ |
+| All 19,018 lines replaced by the English draft (PC version) | ✅ It loads; only some scenes have been looked at |
+| Accented letters in the prologue (RPCS3 and PC version) | ❌ Blank |
+| Accented letters in the normal text box (PC version, 25 December 2026) | ❌ Blank |
+| Accented letters in the normal text box (RPCS3) | Not checked |
 
-- ✅ Le patch fonctionne : le texte remplacé s'affiche, et le jeu enchaîne normalement sur les scènes suivantes.
-- ✅ L'ASCII s'affiche.
-- ❌ Les accents et les guillemets (`é è à ç ù ô « »`) n'apparaissent pas. Le prologue utilise la police
-  calligraphique `hgrgy.ttc` (HG行書体), qui n'a pas ces glyphes. La police de la boîte de texte normale,
-  `sn4_p03.TTF` (HGP創英プレゼンスEB, version modifiée), les possède (affichage pas encore vérifié, voir test 2).
-- ⚠️ Dans les scènes « cinématiques », chaque phrase est placée à des coordonnées fixes par l'instruction `12`
-  (`u16 x, u16 y`, en BE), qui précède le bloc `1F`. Une traduction plus longue que l'original est coupée sur
-  deux lignes et chevauche la phrase suivante. Il faudra pouvoir ajuster ces positions, ou garder ces phrases
-  courtes.
-
-Test 2 (boîte de texte normale, 14/10/2026), testé ligne par ligne en lançant RPCS3 automatiquement :
-
-- ✅ `--start` seul : démarrage normal (écran de sauvegarde automatique, puis nouvelle partie).
-- ✅ Les lignes contenant de l'anglais long, `é è ê à â ç ù û ô ï œ « » — …` et des `\n` explicites ne gênent pas le
-  démarrage.
-- ❌ La ligne contenant des caractères **pleine chasse** (`ＡＢＣ ａｂｃ １２３`) rend le démarrage beaucoup plus
-  lent : écran noir après le logo Sega, sauvegarde système chargée vers 28 s au lieu de 14 s, écran de sauvegarde
-  automatique visible au bout d'environ 95 s. Le jeu semble traiter tout le texte du script au démarrage. Cause
-  exacte non déterminée ; à éviter dans les traductions pour l'instant.
-- L'affichage du texte dans la boîte n'a pas encore été vérifié.
-
-Points encore à vérifier :
-
-- le retour à la ligne automatique et les accents dans la boîte de texte normale ;
-- le découpage en lignes (sur `17` attente, `1B` page…), qui reste une hypothèse.
+The other technical notes in this folder ([script format](sns-format.md), [instructions](opcodes.md)) are still in
+French.
