@@ -1,0 +1,29 @@
+#include <winver.h>
+#include "resource.h"
+
+IDI_LAUNCHER ICON "assets/launcher.ico"
+IDR_FONT_MEDIUM RCDATA "assets/fonts/EBGaramond-Medium.ttf"
+IDR_FONT_SEMIBOLD RCDATA "assets/fonts/EBGaramond-SemiBold.ttf"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION LAUNCHER_VERSION_NUMBERS
+PRODUCTVERSION LAUNCHER_VERSION_NUMBERS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", L"Imabikis\x014D Enhanced Edition launcher"
+            VALUE "FileVersion", LAUNCHER_VERSION
+            VALUE "ProductName", L"Imabikis\x014D Enhanced Edition (fan-made, unofficial)"
+            VALUE "ProductVersion", LAUNCHER_VERSION
+            VALUE "OriginalFilename", "ImabikisoLauncher.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

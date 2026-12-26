@@ -39,6 +39,7 @@ constexpr std::uint8_t Jump = 0x4A;   // u8 file, label name
 constexpr std::uint8_t Label = 0x4D;
 constexpr std::uint8_t MessageBegin = 0x7E; // voice/params, then u8 file + message id label, e.g. "__1_17"
 constexpr std::uint8_t MessageEnd = 0x7F;
+constexpr std::uint8_t Title = 0x98;  // UTF-8 without a final 0: scene title, shown in the history
 constexpr std::uint8_t Return = 0x9C; // last instruction of every script file (followed by zero padding)
 } // namespace op
 

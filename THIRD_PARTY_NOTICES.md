@@ -14,6 +14,19 @@ https://github.com/phoboslab/pl_mpeg, MIT license (see the header of that file).
 `launcher/third_party/imgui/` -- Dear ImGui 1.91.9 by Omar Cornut,
 https://github.com/ocornut/imgui, MIT license (see `launcher/third_party/imgui/LICENSE.txt`).
 
+## EB Garamond
+
+`launcher/assets/fonts/EBGaramond-Medium.ttf` and `EBGaramond-SemiBold.ttf`, also embedded in
+`ImabikisoLauncher.exe` -- Copyright 2017 The EB Garamond Project Authors,
+https://github.com/octaviopardo/EBGaramond12, SIL Open Font License 1.1 (see
+`launcher/assets/fonts/EBGaramond-OFL.txt`). Modified: reduced to the Latin characters the launcher uses,
+without layout features. The font declares no reserved font name.
+
+## RPCS3
+
+Not included. The launcher downloads one official build from https://github.com/RPCS3 when the game is
+installed, uses it once and deletes it. RPCS3 is free software under the GNU GPL version 2.
+
 ## ps3recomp license
 
 MIT License

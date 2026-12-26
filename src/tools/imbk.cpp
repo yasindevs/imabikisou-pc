@@ -14,6 +14,9 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <optional>
+#include <set>
 #include <sstream>
 
 #ifdef _WIN32
@@ -52,7 +55,9 @@ Main script (residentchunk.afs/st.sns):
   imbk sns decrypt <game> <out-file>         Write the decrypted container
 
 Translation patch (test in RPCS3):
-  imbk unpack <game> <disc-dir>              Copy the disc contents to a folder RPCS3 can boot
+  imbk unpack <game> <disc-dir> [--check] [--list <file>] [--progress]
+                                             Copy the disc contents to a folder RPCS3 can boot (resumes;
+                                             --check compares files already there, --list records checksums)
   imbk patch  <iso> <lines.tsv> <disc-dir> [--start <label>]
                                              Apply translated lines to the main script in <disc-dir>;
                                              --start makes New Game jump straight to <label> (testing)
@@ -329,20 +334,110 @@ int cmdSnsDisasm(const Game& game, const char* outPath) {
     return 0;
 }
 
-int cmdUnpack(const Game& game, const fs::path& outDir) {
-    const auto files = game.allFiles();
-    std::uint64_t done = 0;
-    for (std::size_t i = 0; i < files.size(); ++i) {
-        const auto src = game.file(files[i]);
-        const auto dst = outDir / fs::path(files[i]);
-        fs::create_directories(dst.parent_path());
-        const bool upToDate = fs::exists(dst) && fs::file_size(dst) == src.size();
-        std::printf("[%3zu/%zu] %-60s %12s%s\n", i + 1, files.size(), files[i].c_str(), sizeStr(src.size()).c_str(),
-                    upToDate ? "  (already there)" : "");
-        std::fflush(stdout);
-        if (!upToDate) src.copyTo(dst);
-        done += src.size();
+struct UnpackOptions {
+    fs::path list;         // record of the extracted files: "<crc32, or - if unknown>\t<size>\t<path>"
+    bool check = false;    // also compare the contents of files that are already there
+    bool progress = false; // machine-readable "@ <done> <total>" byte counts on stdout
+};
+
+// Extracted files with their checksum, rewritten atomically after each file.
+struct ListedFile {
+    std::optional<std::uint32_t> crc;
+    std::uint64_t size = 0;
+};
+using FileList = std::map<std::string, ListedFile>;
+
+FileList loadFileList(const fs::path& file) {
+    FileList out;
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        const auto t1 = line.find('\t'), t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
+        if (line[0] == '#' || t2 == std::string::npos) continue;
+        auto& e = out[line.substr(t2 + 1)];
+        if (line[0] != '-') e.crc = static_cast<std::uint32_t>(std::strtoul(line.c_str(), nullptr, 16));
+        e.size = std::strtoull(line.c_str() + t1 + 1, nullptr, 10);
     }
+    return out;
+}
+
+void saveFileList(const fs::path& file, const FileList& list) {
+    const auto tmp = fs::path(file).concat(".part");
+    fs::remove(tmp);
+    std::ofstream out(tmp, std::ios::binary);
+    out << "# imbk file list 1 " << kTitleId << "\n";
+    for (const auto& [name, e] : list) out << (e.crc ? hex(*e.crc) : "-") << '\t' << e.size << '\t' << name << '\n';
+    out.close();
+    if (!out) throw std::runtime_error("write error on " + tmp.string());
+    flushToDisk(tmp);
+    replaceFile(tmp, file);
+}
+
+int cmdUnpack(const Game& game, const fs::path& outDir, const UnpackOptions& opt) {
+    const auto files = game.allFiles();
+    std::uint64_t total = 0, done = 0, reported = 0;
+    for (const auto& f : files) {
+        for (const auto& part : fs::path(f))
+            if (part == ".." || part.has_root_path() || part.string().find_first_of(":\\") != std::string::npos)
+                throw FormatError("refusing suspicious file name: " + f);
+        total += game.file(f).size();
+    }
+    auto list = opt.list.empty() ? FileList{} : loadFileList(opt.list);
+    // The list describes this image and nothing else.
+    const std::set<std::string> names(files.begin(), files.end());
+    std::erase_if(list, [&](const auto& e) { return !names.count(e.first); });
+    auto report = [&](bool force) {
+        if (!opt.progress || (!force && done - reported < (16u << 20))) return;
+        reported = done;
+        std::printf("@ %llu %llu\n", static_cast<unsigned long long>(done), static_cast<unsigned long long>(total));
+        std::fflush(stdout);
+    };
+    report(true);
+    std::size_t redone = 0;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        const auto& name = files[i];
+        const auto src = game.file(name);
+        const auto dst = outDir / fs::path(name);
+        auto before = done;
+        fs::create_directories(dst.parent_path());
+        // Files are replaced here: never through a link to another place.
+        for (auto dir = fs::path(name).parent_path(); !dir.empty(); dir = dir.parent_path())
+            if (!fs::is_directory(fs::symlink_status(outDir / dir)))
+                throw std::runtime_error((outDir / dir).string() + " is a link to another folder");
+        fs::remove(fs::path(dst).concat(".part")); // left by an interrupted run
+        // A file under its final name is complete (see Slice::copyTo), so its size is enough to resume.
+        bool upToDate = fs::exists(dst) && fs::file_size(dst) == src.size();
+        const char* note = upToDate ? "  (already there)" : "";
+        const auto known = list.find(name);
+        std::optional<std::uint32_t> crc;
+        if (known != list.end() && known->second.size == src.size()) crc = known->second.crc;
+        const auto advance = [&](std::size_t n) { done += n; report(false); };
+        if (upToDate && opt.check) {
+            if (!crc) crc = src.crc();
+            if (Slice::wholeFile(dst).crc(advance) != *crc) {
+                upToDate = false;
+                note = "  (damaged, extracting again)";
+                // One more file to go through, so that the byte count never goes back.
+                before = done = before + src.size();
+                total += src.size();
+            }
+        }
+        if (!upToDate) {
+            if (opt.check) ++redone;
+            fs::remove(dst); // no use, and its space may be needed for the good copy
+        }
+        std::printf("[%3zu/%zu] %-60s %12s%s\n", i + 1, files.size(), name.c_str(), sizeStr(src.size()).c_str(), note);
+        std::fflush(stdout);
+        if (!upToDate) crc = src.copyTo(dst, advance);
+        done = before + src.size();
+        report(true);
+        if (!opt.list.empty()) {
+            list[name] = {crc, src.size()};
+            saveFileList(opt.list, list);
+        }
+    }
+    if (opt.check) std::cout << "Checked " << files.size() << " files, " << redone << " extracted again\n";
     std::cout << "Unpacked " << files.size() << " files (" << sizeStr(done) << ") to " << outDir.string() << "\n";
     return 0;
 }
@@ -386,15 +481,16 @@ int cmdPatch(const fs::path& gamePath, const fs::path& tsvPath, const fs::path& 
     }
 
     const auto tmp = fs::path(target).concat(".tmp");
+    fs::remove(tmp); // never write through a link left under that name
     {
         std::ofstream out(tmp, std::ios::binary);
         out.write(reinterpret_cast<const char*>(archive.data()), static_cast<std::streamsize>(archive.size()));
+        out.close();
         if (!out) throw std::runtime_error("cannot write " + tmp.string());
     }
-    // Files copied from a mounted disc keep the read-only attribute.
-    fs::permissions(target, fs::perms::owner_write, fs::perm_options::add);
-    fs::remove(target);
-    fs::rename(tmp, target);
+    flushToDisk(tmp);
+    // Replaces the directory entry only: when <disc-dir> holds a hard link to another copy, that copy is untouched.
+    replaceFile(tmp, target);
     std::cout << "st.sns: " << scriptSize << " bytes (limit " << sns::kMaxScriptSize << ")\n"
               << "Wrote " << target.string() << "\n";
     return 0;
@@ -414,7 +510,17 @@ int run(int argc, char** argv) {
     if (cmd == "extract" && argc >= 4)
         return cmdExtract(gameArg(2), fs::path(argv[3]),
                           std::vector<std::string>(argv + 4, argv + argc));
-    if (cmd == "unpack" && argc >= 4) return cmdUnpack(gameArg(2), fs::path(argv[3]));
+    if (cmd == "unpack" && argc >= 4) {
+        UnpackOptions options;
+        for (int i = 4; i < argc; ++i) {
+            const std::string a = argv[i];
+            if (a == "--check") options.check = true;
+            else if (a == "--progress") options.progress = true;
+            else if (a == "--list" && i + 1 < argc) options.list = fs::path(argv[++i]);
+            else throw std::runtime_error("unknown unpack option " + a);
+        }
+        return cmdUnpack(gameArg(2), fs::path(argv[3]), options);
+    }
     if (cmd == "patch" && argc >= 5) {
         sns::PatchOptions options;
         for (int i = 5; i < argc; ++i) {
