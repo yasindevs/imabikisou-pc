@@ -54,7 +54,7 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## What you need
 
-- Your own copy of the Japanese PS3 game (**BLJM60042**, version 01.00) as a decrypted disc image. No game file is offered here, so please don't ask for one.
+- Your own copy of the Japanese PS3 game (**BLJM60042**, version 01.00) as a decrypted disc image. It is not offered here, so please don't ask for one.
 - An internet connection for the first setup: the launcher downloads the free emulator [RPCS3](https://rpcs3.net/), uses it once to prepare the game program, then deletes it. That step needs the Microsoft Visual C++ runtime, which many PCs already have; the launcher tells you if it is missing.
 - Windows 10 or 11, 64-bit. Linux has not been tried.
 - A processor with AVX2 and a graphics card that supports DirectX 12.
@@ -62,7 +62,7 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## Download
 
-**[Beta 1, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-1)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does not contain the game: you need your own disc image.
+**[Beta 1, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-1)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does nothing without your own disc image.
 
 1. Extract the whole zip into a folder.
 2. Start `ImabikisoLauncher.exe` and drop your `.iso` on its window.
