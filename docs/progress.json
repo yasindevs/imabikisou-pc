@@ -1,14 +1,14 @@
 {
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "previous_update": "2026-10-15",
   "method": "Weighted planning estimates with the same weights as in October, not measured game-wide compatibility.",
   "streams": [
     { "label": "Starting and running", "percent": 95, "previous": 90, "weight": 10 },
     { "label": "Picture and smoothness", "percent": 85, "previous": 75, "weight": 20 },
-    { "label": "Controls, saving, loading", "percent": 85, "previous": 65, "weight": 10 },
+    { "label": "Controls, saving, loading", "percent": 90, "previous": 65, "weight": 10 },
     { "label": "Sound", "percent": 75, "previous": 55, "weight": 15 },
     { "label": "Videos", "percent": 85, "previous": 70, "weight": 15 },
-    { "label": "Testing the whole game", "percent": 15, "previous": 10, "weight": 20 },
+    { "label": "Testing the whole game", "percent": 30, "previous": 10, "weight": 20 },
     { "label": "English story, first draft", "percent": 100, "previous": 0.17, "weight": 10 }
   ]
 }

@@ -237,6 +237,7 @@ std::vector<Line> Script::lines() const {
         Line cur;
         bool hasText = false;
         Line::Break brk = Line::Break::Page; // since the previous text instruction
+        int pos = -1; // x of a text_pos still waiting for its text
 
         auto flush = [&](std::size_t lastIndex) {
             if (hasText) {
@@ -266,7 +267,11 @@ std::vector<Line> Script::lines() const {
             switch (in.opcode) {
             case op::Text:
                 cur.text.append(reinterpret_cast<const char*>(a.data()), a.size());
-                if (!hasText) cur.brk = brk;
+                if (!hasText) {
+                    cur.brk = brk;
+                    cur.x = pos;
+                    pos = -1;
+                }
                 brk = Line::Break::Continue;
                 hasText = true;
                 break;
@@ -276,7 +281,10 @@ std::vector<Line> Script::lines() const {
                 cur.text += "\n";
                 if (brk == Line::Break::Continue) brk = Line::Break::Line;
                 break;
-            case op::Wait: flush(i); break;
+            case op::Wait:
+                flush(i);
+                pos = -1;
+                break;
             case op::Page:
                 flush(i);
                 brk = Line::Break::Page;
@@ -300,7 +308,12 @@ std::vector<Line> Script::lines() const {
             case op::Label:
                 flush(i);
                 label = labelName(in);
+                pos = -1;
                 break;
+            case 0x12: // text_pos: the next text is placed on the screen by itself
+                brk = Line::Break::Page;
+                if (a.size() >= 2) pos = a[0] * 256 + a[1];
+                [[fallthrough]];
             default:
                 // Name insertion and 3F always belong to the line; other codes are kept as tags only
                 // inside a message/narration block, and end a free-standing narration line otherwise.

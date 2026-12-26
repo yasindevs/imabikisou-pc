@@ -5,9 +5,9 @@
   <img src="docs/assets/logo-horizontal-on-light.png" alt="Imabikisō Enhanced Edition" width="560">
 </picture>
 
-**A fan-made PC edition of a Japanese horror visual novel, in English.**
+**A fan-made PC edition of a Japanese horror visual novel, in English and French.**
 
-Windows · Bring your own disc · Unofficial · Estimated progress: 72% · Download: coming
+Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-1)**
 
 [What's new](#whats-new-in-this-version) · [What you need](#what-you-need) · [Progress](#where-it-stands) · [Roadmap](docs/roadmap.md)
 
@@ -15,15 +15,17 @@ Windows · Bring your own disc · Unofficial · Estimated progress: 72% · Downl
 
 ![Title screen with the Enhanced Edition mention](docs/screenshots/01-title.png)
 
-*Imabikisō* (忌火起草) is a sound novel by Chunsoft, released on PlayStation 3 and never published in English. This project turns the PS3 disc you own into a PC game, with an English translation, modern controls and its own launcher.
+*Imabikisō* (忌火起草) is a sound novel by Chunsoft, released on PlayStation 3 and never published outside Japan. This project turns the PS3 disc you own into a PC game, with English and French translations, modern controls and its own launcher.
 
 It is made by fans. It is not an official release, a remaster or a remake: the story, artwork, voices and music are the original ones.
 
 ## What it adds
 
 - **English text.** The whole story script, the menus, the flowchart, the recaps, and subtitles for videos. Lines that the original only speaks aloud are also written on screen, in step with the voice.
+- **French text.** The same, in French, new in this beta.
 - **Japanese stays available.** Pick the language in the launcher. Each one keeps its own saves.
 - **Your controls.** PlayStation 5 and Xbox controllers, keyboard, or mouse alone. The button pictures follow the device in your hands, and you choose which button confirms.
+- **Saving that can be trusted.** 16 slots, automatic saves, a question before a save is replaced, and a spare copy of the previous one.
 - **PC options inside the game.** Full screen, window size, vertical sync, volume, subtitles, Discord status.
 - **A launcher.** It checks your disc image, prepares everything once, then it is just Play. In English and French.
 
@@ -35,14 +37,16 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## What's new in this version
 
-*25 December 2026.* The previous version of this page, in October, showed a prototype that reached the first classroom. It has since become the Enhanced Edition:
+*26 December 2026, beta 1.* The October version of this page showed a prototype that reached the first classroom. It has since become the Enhanced Edition:
 
 | | October prototype | Now |
 |---|---|---|
 | **English story** | 33 lines out of 19,018 | All 19,018, as an AI draft |
-| **Menus and videos** | 27 labels | Menus, flowchart and recaps in English, subtitles on the videos |
+| **French story** | None | All 19,018, as an AI draft |
+| **Menus and videos** | 27 labels | Menus, flowchart and recaps in English and French, subtitles on the videos |
 | **Voice-only lines** | Heard, never written | Written on screen, in step with the voice |
 | **Controls** | Keyboard and basic controller support | PlayStation 5 and Xbox controllers, keyboard, mouse |
+| **Saving** | One slot, replaced without asking | 16 slots, automatic saves, a spare copy |
 | **PC options** | None | Full screen, window size, vertical sync, volume, subtitles, Discord status |
 | **Setting it up** | Your disc image, plus RPCS3 to find yourself | Your disc image: the launcher fetches the rest |
 | **Opening video** | Picture up to 8 seconds behind the sound | Picture and sound in step |
@@ -52,22 +56,30 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 - Your own copy of the Japanese PS3 game (**BLJM60042**, version 01.00) as a decrypted disc image. No game file is offered here, so please don't ask for one.
 - An internet connection for the first setup: the launcher downloads the free emulator [RPCS3](https://rpcs3.net/), uses it once to prepare the game program, then deletes it. That step needs the Microsoft Visual C++ runtime, which many PCs already have; the launcher tells you if it is missing.
-- Windows 10 or 11, 64-bit.
+- Windows 10 or 11, 64-bit. Linux has not been tried.
 - A processor with AVX2 and a graphics card that supports DirectX 12.
 - About 10 GB free on an NTFS drive, besides the disc image itself.
 
-**There is no download yet: it is coming.** This page will link to it when it is ready.
+## Download
+
+**[Beta 1, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-1)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does not contain the game: you need your own disc image.
+
+1. Extract the whole zip into a folder.
+2. Start `ImabikisoLauncher.exe` and drop your `.iso` on its window.
+3. Press Install, wait a few minutes, choose the language, press Play.
+
+Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** nobody has played it from start to end yet, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yasindevs/imabikisou-pc/issues).
 
 ## Where it stands
 
-![Estimated overall progress: 72%, up from 51% in October. Starting and running 95%, picture and smoothness 85%, controls, saving and loading 85%, sound 75%, videos 85%, testing the whole game 15%, English story first draft 100%.](docs/assets/progress-2026-12-25.png)
+![Estimated overall progress: 76%, up from 51% in October. Starting and running 95%, picture and smoothness 85%, controls, saving and loading 90%, sound 75%, videos 85%, testing the whole game 30%, English story first draft 100%.](docs/assets/progress-2026-12-26.png)
 
 The game runs, and it is still being tested. These figures are our own estimates, made the same way as in October: [how they are worked out](docs/roadmap.md#how-the-percentages-work).
 
-- **Translation:** all 19,018 entries of the story script have an English draft. It was made by AI, and no person has read it all through. Expect odd phrasing and mistakes.
-- **Tested:** the opening, some scenes, choices, menus, saving and loading. **The game has not been played from start to end**, so later chapters may still freeze or show something wrong.
+- **Translation:** all 19,018 entries of the story script have an English draft and a French one. Both were made by AI, and no person has read them all through. Expect odd phrasing and mistakes.
+- **Tested:** the opening, close to two hours of play from the start, choices, menus, saving and loading. An automatic run has shown about a third of all the text without a crash since the last fix. **The game has not been played from start to end**, so later chapters may still freeze or show something wrong.
 - **Known flaws:** the opening video skips a few frames, there are rare tiny gaps in the sound, and long flowchart titles are cut short.
-- **Picture:** the original 1280 × 720, scaled to your screen. Only the menu pictures that held Japanese words were redrawn, in English; nothing is upscaled.
+- **Picture:** the original 1280 × 720, scaled to your screen. Only the menu pictures that held Japanese words were redrawn, in English and French; nothing is upscaled.
 - **Not tried yet:** other PCs than the developer's, and an Xbox controller by hand (a PlayStation 5 controller was used, over Bluetooth).
 
 The [roadmap](docs/roadmap.md) lists what comes next.
@@ -76,7 +88,7 @@ The [roadmap](docs/roadmap.md) lists what comes next.
 
 The PS3 program is translated ahead of time into a Windows program, a method called static recompilation, with [ps3recomp](https://github.com/sp00nznet/ps3recomp). The original game logic runs as it is. Around it, this project adds its own code for videos, English text layout, controls, the options page and the launcher.
 
-This is a human-directed project built with a lot of help from AI: **Claude** (Anthropic) and **Codex** (OpenAI) for code, reverse engineering and testing, and AI models for the English translation. Neither company endorses it.
+This is a human-directed project built with a lot of help from AI: **Claude** (Anthropic) and **Codex** (OpenAI) for code, reverse engineering and testing, and AI models for the translations. Neither company endorses it.
 
 <details>
 <summary><b>For developers</b></summary>
@@ -87,10 +99,11 @@ This is a human-directed project built with a lot of help from AI: **Claude** (A
 | [`native/`](native/) | The code around the recompiled game, and how to build it |
 | [`launcher/`](launcher/) | The Windows launcher |
 | [`patches/ps3recomp/`](patches/ps3recomp/) | Our changes to ps3recomp, against a pinned version |
+| [`tools/translation/`](tools/translation/) | The scripts that translate and check the whole story, from your own disc |
 | [`translations/`](translations/) | An early sample of the English text, and the workflow |
 | [`docs/`](docs/) | Notes on the game's file formats |
 
-The code here is behind the version described above: the newest work has not been published yet. The recompiled game code is never included.
+The launcher, `imbk` and the translation tools are those of beta 1. The code around the game (`native/`, `patches/`) is still behind the beta: the newest work there has not been published yet. The recompiled game code is never included.
 
 Build the tools with CMake 3.20+, a C++20 compiler and Ninja:
 
@@ -106,9 +119,9 @@ For the game itself, see [native/README.md](native/README.md).
 
 ## Helping
 
-Bug reports and corrections to the English text are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports and corrections to the English and French texts are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-**Want to make your own translation?** The tools here export the Japanese story script from your own copy of the game and put your text back in: [how to do it](docs/patching.md). Accented letters do not show up in the game yet.
+**Want to make your own translation?** The tools here export the Japanese story script from your own copy of the game and put your text back in: [how to do it](docs/patching.md). Accented letters show up since beta 1.
 
 Please never upload game files, extracted text or generated game code.
 

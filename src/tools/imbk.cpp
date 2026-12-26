@@ -296,7 +296,9 @@ int cmdSnsLayout(const Game& game, const char* outPath) {
     Output o(outPath);
     for (const auto& line : s.lines()) {
         const char* b = line.brk == sns::Line::Break::Page ? "page" : line.brk == sns::Line::Break::Line ? "line" : "cont";
-        o.out() << line.id << '\t' << b << '\n';
+        o.out() << line.id << '\t' << b;
+        if (line.x >= 0) o.out() << '\t' << line.x; // placed by text_pos
+        o.out() << '\n';
     }
     return 0;
 }

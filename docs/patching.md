@@ -6,12 +6,12 @@ translated lines with their IDs instead.
 
 ## Before you start
 
-- **It covers the story only:** 19,018 lines. The menus, the flowchart titles and the video subtitles are handled
+- **It covers the story only:** 19,018 lines, and the scene titles of the history (`<label>@title`). The menus, the flowchart titles and the video subtitles are handled
   separately, and there is no public tool for them yet.
-- **Accented letters do not show up yet.** Tested in the PC version on 25 December 2026: `é`, `ñ`, `ã`, `ü`, `ł`, `¿`,
-  `«` and the like leave a blank space, in the prologue and in the normal text box. English works. A translation into
-  a language that needs these letters will not read properly until this is fixed.
-- **The launcher only offers English and Japanese.** To see your own translation today, use RPCS3 as shown below.
+- **Accented letters show up in the PC version since beta 1** (26 December 2026). The whole game is in French there: `é`, `à`, `ç`, `«`
+  and the like. Letters used by other languages, such as `ł` or `ã`, have not been looked at again since the fix. In RPCS3
+  they still leave a blank space.
+- **The launcher only offers English, French and Japanese.** To see your own translation today, use RPCS3 as shown below.
 
 ## What you need
 
@@ -111,8 +111,8 @@ the scene started without that preparation, and the screen stayed black after th
 | Replaced text shows up, and the game goes on to the next scenes (RPCS3, 14 October 2026) | ✅ |
 | English letters, digits and punctuation | ✅ |
 | All 19,018 lines replaced by the English draft (PC version) | ✅ It loads; only some scenes have been looked at |
-| Accented letters in the prologue (RPCS3 and PC version) | ❌ Blank |
-| Accented letters in the normal text box (PC version, 25 December 2026) | ❌ Blank |
+| Accented letters in the prologue (RPCS3) | ❌ Blank |
+| French letters in the prologue, the text box and the menus (PC version, beta 1) | ✅ |
 | Accented letters in the normal text box (RPCS3) | Not checked |
 
 The other technical notes in this folder ([script format](sns-format.md), [instructions](opcodes.md)) are still in
