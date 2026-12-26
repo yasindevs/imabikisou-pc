@@ -14,6 +14,10 @@ ANY_TAG = re.compile(r'<(?:name|ruby):[^>]*>|<[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]*)?>'
 CHOICE_OPTION = re.compile(r'_SEL_[0-9]{2}[A-Z]_[0-9]{4}_[0-9]{2}#')
 JAPANESE = re.compile('[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]')
 LEADING_TAG = re.compile(r'(?:\\n)*<([0-9A-Fa-f]{2})[:>]')
+NBSP = '\u00a0'
+# What the port draws beside ASCII (font_latin.h): accented Latin letters, guillemets, inverted marks, joined letters.
+ACCENTED = {NBSP, *'\u00ab\u00bb\u00bf\u00a1'} | {chr(c) for c in range(0xC0, 0x17F) if c not in (0xD7, 0xF7)}
+target = {'language': 'English', 'folder': 'en', 'accents': False}   # target.json of the work folder
 
 
 def read_tsv(path):
@@ -38,7 +42,9 @@ class Work:
     def __init__(self, root, lines):
         self.root = Path(root)
         self.batches = self.root / 'batches'
-        self.en = self.root / 'en'
+        if (self.root / 'target.json').exists():
+            target.update(json.loads((self.root / 'target.json').read_text(encoding='utf-8')))
+        self.en = self.root / target['folder']
         self.state_path = self.root / 'state.json'
         self.source = read_tsv(lines)
         layout = read_tsv(self.root / 'layout.tsv')
@@ -94,11 +100,13 @@ def line_problems(source, english):
     if source.startswith('\\n') != english.startswith('\\n') or source.count('\\n') != english.count('\\n'):
         problems.append('newline differs')
     bare = ENGINE_TAG.sub('', NAME_TAG.sub('N', english)).replace('\\n', '')
-    bad = sorted({c for c in bare if not (' ' <= c <= '~')})
+    bad = sorted({c for c in bare if not (' ' <= c <= '~' or target['accents'] and c in ACCENTED)})
     if bad:
-        problems.append('non-ascii ' + ' '.join(f'U+{ord(c):04X}' for c in bad))
+        problems.append('character not allowed ' + ' '.join(f'U+{ord(c):04X}' for c in bad))
     if re.search(r'[<>\\\t{}|^`~]', bare):
         problems.append('stray markup character')
+    if target['language'] == 'French' and '"' in bare:
+        problems.append('straight double quote')
     if bare != bare.strip() and not english.startswith('\\n'):
         problems.append('leading or trailing space')
     return problems
@@ -108,7 +116,7 @@ def tidy(source, english):
     """Mechanical repairs that never change meaning."""
     for a, b in (('\u2026', '...'), ('\u2018', "'"), ('\u2019', "'"), ('\u201c', '"'), ('\u201d', '"'),
                  ('\u2014', ' - '), ('\u2015', ' - '), ('\u2013', '-'), ('\u3000', ' '), ('\u4edd', ' '),
-                 ('\uff1f', '?'), ('\uff01', '!'), ('\u00a0', ' ')):
+                 ('\uff1f', '?'), ('\uff01', '!'), ('\u202f', ' '), ('\u00a0', ' ')):
         english = english.replace(a, b)
     english = RUBY_TAG.sub('', english)
     english = re.sub(r'(?<=\S)  +', ' ', english).strip()
@@ -117,4 +125,16 @@ def tidy(source, english):
         english = '\\n' + rest.lstrip()
     elif english.startswith('\\n'):
         english = english[2:].lstrip()
-    return english
+    return french_spaces(english) if target['language'] == 'French' else english
+
+
+def french_spaces(text):
+    """Unbreakable spaces before ? ! ; : and inside guillemets. Tags are left alone."""
+    out = []
+    for part in re.split(r'(<[^>]*>)', text):
+        if not part.startswith('<'):
+            part = re.sub(r'\u00ab ?', '\u00ab' + NBSP, part)
+            part = re.sub(r' ?\u00bb', NBSP + '\u00bb', part)
+            part = re.sub(r'(?<=[^\W_]) ?(?=[?!;])|(?<=[)\].\'\u00bb]) ?(?=[?!;])| (?=[?!;:])', NBSP, part)
+        out.append(part)
+    return ''.join(out)

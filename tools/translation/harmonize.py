@@ -14,8 +14,8 @@ from common import ANY_TAG, Work, add_args, line_problems, write_tsv
 
 def whole(before, line):
     """Whether line is a sentence of its own after before (which finished its sentence)."""
-    opens = re.match(r"""(?:\\n)?(?:<[^>]*>)*["'\[(]?[A-Z]""", line)
-    return bool(opens) and (not before or before.rstrip().endswith(('.', '!', '?', '"', "'", ']', ')')))
+    opens = re.match(r"""(?:\\n)?(?:<[^>]*>)*(?:["'\[(]|\u00ab\u00a0)?[A-Z\u00c0-\u00dd\u0152]""", line)
+    return bool(opens) and (not before or before.rstrip().endswith(('.', '!', '?', '"', "'", ']', ')', '\u00bb')))
 
 
 def main():

@@ -18,7 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-from common import ANY_TAG, CHOICE_OPTION, JAPANESE, NAME_TAG, Work, add_args, line_problems, read_tsv
+from common import ACCENTED, ANY_TAG, CHOICE_OPTION, JAPANESE, NAME_TAG, Work, add_args, line_problems, read_tsv, target
 
 DASH = re.compile(r'<3F:([0-9A-Fa-f]{2})[0-9A-Fa-f]*>')
 TOKEN = re.compile(r'<[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]*)?>|\\n|.')
@@ -135,7 +135,7 @@ def main():
         bare = ANY_TAG.sub('', text).replace('\\n', '')
         if JAPANESE.search(bare):
             errors['leftover Japanese'].append(f'{key}: {text}')
-        missing = sorted({c for c in bare if c not in box.adv})
+        missing = sorted({c for c in bare if c not in box.adv and not (target['accents'] and c in ACCENTED)})
         if missing:
             errors['not in the font'].append(f'{key}: ' + ' '.join(f'U+{ord(c):04X}' for c in missing))
     for key in source:
@@ -145,10 +145,10 @@ def main():
     names = work.root / 'names.json'
     names = json.loads(names.read_text(encoding='utf-8')) if names.exists() else {}
     spelled = {k: NAME_TAG.sub(lambda m: names.get(m[1].upper(), m[0]), t) for k, t in english.items()}
-    game_path = work.root / 'story.en.game.tsv'
+    game_path = work.root / f"story.{target['folder']}.game.tsv"
     game = dict(read_tsv(game_path)) if game_path.exists() else {}
     if game.keys() != english.keys():
-        errors['story.en.game.tsv is out of date (run build.py)'].append(str(game_path))
+        errors['the game file is out of date (run build.py)'].append(str(game_path))
     for key, text in game.items():
         if NAME_TAG.search(text):
             errors['name tag left in the game file'].append(key)

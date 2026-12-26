@@ -27,6 +27,7 @@ p.add_argument('input',type=Path)
 p.add_argument('output',type=Path)
 p.add_argument('--wrap',type=Path,metavar='FONT_ADV_LOG',help='file holding a FONT_ADV_DUMP line for the dialogue font')
 p.add_argument('--layout',type=Path,metavar='LAYOUT_TSV',help='output of `imbk sns layout`')
+p.add_argument('--no-pad',action='store_true',help='only join continued text with a space; the PC port breaks lines between words itself')
 p.add_argument('--scale',type=float,default=48.0,help='dialogue font pixel scale (default 48)')
 # Fitted on 15 line breaks of the first classroom pages: the engine advances
 # each glyph by its advance rounded up to whole pixels, a space by half the
@@ -35,14 +36,16 @@ p.add_argument('--scale',type=float,default=48.0,help='dialogue font pixel scale
 p.add_argument('--space-width',type=float,default=None,help='width of a space in px (default scale/2)')
 p.add_argument('--line-width',type=float,default=1022.5,help='usable line width in px (default 1022.5)')
 p.add_argument('--box-left',type=float,default=128,help='screen x where the text box starts (default 128)')
+p.add_argument('--french',action='store_const',const='\u00a0',default='',help='no space after an elision (l\', qu\')')
 args=p.parse_args()
+if args.no_pad: args.line_width=1e9
 entries=json.loads(args.input.read_text(encoding='utf-8'))
 if not isinstance(entries,dict): p.error('Expected an object mapping stable IDs to text.')
 
 TAG=re.compile(r'<[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]*)?>|\\n')
 DASH=re.compile(r'<3F:([0-9A-Fa-f]{2})[0-9A-Fa-f]*>')  # the engine draws a dash this many glyphs long
 OPTION=re.compile(r'_SEL_[0-9]{2}[A-Z]_[0-9]{4}_[0-9]{2}#')  # a menu item, not part of the running text
-ELLIPSIS=re.compile(r'\.\.\.[A-Za-z0-9\'"]')              # "...Wait": an ellipsis that opens a sentence
+ELLIPSIS=re.compile(r'\.\.\.\s?[^\W_]' if args.french else r'\.\.\.[A-Za-z0-9\'"]')              # "...Wait": an ellipsis that opens a sentence
 LEAD=re.compile(r'(?:\\n|<[0-9A-Fa-f]{2}:[0-9A-Fa-f]*>)*')
 
 def load_advances(path, scale):
@@ -107,10 +110,12 @@ for key,value in entries.items():
     if not key or key.startswith('#') or any(c in key for c in '\r\n\t'): p.error('Invalid script ID.')
     if any(c in value for c in '\r\n\t'): p.error('Use literal \\n / \\t escapes inside script text.')
 
-def joins(text):
+def joins(text,before=''):
     """Whether continued text needs a space before it (the Japanese original has none to copy)."""
     bare=TAG.sub('',text)
     if not bare or text.startswith((' ','\\n')): return False
+    # French: a guillemet closes, an elided word ("l'", "qu'") holds on to the next one.
+    if bare[0] in '\u00bb\u00a0' or re.search(r"[A-Za-z]'$",TAG.sub('',before)) and '\u00a0' in args.french: return False
     return bare[0] not in ',.;:!?)' or bool(ELLIPSIS.match(bare))
 
 out={}
@@ -130,7 +135,7 @@ if adv:
             x=max(0.0,placed[key]-args.box_left)  # less room than in the text box
         elif not option and breaks.get(key)=='cont' and prev:
             x=end[prev]
-            if x>0 and joins(text): text=' '+text
+            if x>0 and joins(text,entries.get(prev,'')): text=' '+text
         out[key],end[key]=wrap(text,x,adv,space,args.line_width)
         if not option: prev=key
 else:
