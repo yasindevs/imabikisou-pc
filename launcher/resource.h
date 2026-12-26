@@ -10,5 +10,5 @@
 // later one. Change it only in the build that is published under the new name;
 // until then the last published one stays, so that nobody misses the next.
 #ifndef LAUNCHER_RELEASE
-#define LAUNCHER_RELEASE "beta-3"
+#define LAUNCHER_RELEASE "beta-4"
 #endif

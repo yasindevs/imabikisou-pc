@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 26 December 2026, beta 3. No dates are promised.
+As of 26 December 2026, beta 4. No dates are promised.
 
 ## Done
 
