@@ -11,6 +11,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "download.hpp"
 #include "resource.h"
 #include "text.hpp"
 #include "ui.hpp"
@@ -153,6 +154,8 @@ Hit area(const char* id, float x, float y, float w, float h, bool enabled = true
         auto* win = ImGui::GetCurrentWindow();
         if (g.NavWindow != win) ImGui::FocusWindow(win);  // SetNavID works on the focused window
         ImGui::SetNavID(r.id, ImGuiNavLayer_Main, g.CurrentFocusScopeId, ImGui::WindowRectAbsToRel(win, g.LastItemData.NavRect));
+        g.NavInitRequest = false;  // focusing the window asks for its first item, which would win
+        g.NavInitResult.ID = 0;
         C.wantFocus = false;
     }
     const bool hovered = ImGui::IsItemHovered() && !(g.NavCursorVisible && g.NavHighlightItemUnderNav);
@@ -249,13 +252,15 @@ void padSymbol(int kind, float x, float y, float s, ImU32 color) {
 // ------------------------------------------------------------- screens -----
 
 std::string japanese() { return g_japanese ? "\u65e5\u672c\u8a9e" : tr(T::JapaneseFallback); }
+std::string languageName(const std::string& code) { return code == "ja" ? japanese() : tr(code == "fr" ? T::French : T::English); }
 
 void home() {
     View& v = *C.v;
     Actions& a = *C.a;
     const float y = C.oy;
     say(F.title, kLeft - 3, y + 92, kText, "Imabikis\u014d");
-    say(F.body, kLeft, y + 172, kSoft, tr(T::Tagline));
+    say(F.strong, kLeft, y + 170, kText, "Enhanced Edition");
+    say(F.note, kLeft, y + 203, kSoft, tr(T::Tagline));
 
     const bool idle = !v.busy && !v.gameRunning, usable = v.status.gameExe && idle;
     const char* label = tr(v.gameRunning ? T::Running : v.busy ? T::Preparing : T::Play);
@@ -263,9 +268,16 @@ void home() {
 
     const bool ja = v.cfg.language == "ja";
     say(F.note, kLeft, y + 390, kSoft, tr(T::GameText));
-    const int pick = choice("language", {tr(T::English), japanese()}, ja ? 1 : 0, kLeft, y + 414, idle);
-    if (pick >= 0) { v.cfg.language = pick == 1 ? "ja" : "en"; a.languageChanged = a.configChanged = true; }
-    say(F.note, kLeft, y + 450, v.status.gameExe ? kFaint : kEmber,
+    // The language of the interface comes first.
+    const std::vector<std::string> codes = v.french ? std::vector<std::string>{"fr", "en", "ja"} : std::vector<std::string>{"en", "fr", "ja"};
+    std::vector<std::string> names;
+    for (const auto& code : codes) names.push_back(languageName(code));
+    const int pick = choice("language", names, (int)(std::find(codes.begin(), codes.end(), v.cfg.language) - codes.begin()), kLeft, y + 414, idle);
+    if (pick >= 0) { v.cfg.language = codes[pick]; a.languageChanged = a.configChanged = true; }
+    if (v.justInstalled && v.status.gameExe) {
+        checkMark(kLeft, y + 455, 12, kTeal);
+        say(F.note, kLeft + 22, y + 450, kText, tr(T::Installed), 380);
+    } else say(F.note, kLeft, y + 450, v.status.gameExe ? kFaint : kEmber,
         v.status.gameExe ? tr(ja ? T::JapaneseNote : v.status.wholeStory ? T::EnglishNoteAll : T::EnglishNote) : tr(T::MissingGame), 300);
 
     const float by = C.H - 176;
@@ -277,86 +289,114 @@ void home() {
 void setup() {
     View& v = *C.v;
     Actions& a = *C.a;
-    const float top = C.oy * 0.7f, col = 250, wide = 430;
-    say(F.head, kLeft - 2, top + 70, kText, tr(T::SetupTitle));
-    say(F.note, kLeft, top + 128, kSoft, tr(T::SetupIntro), 620);
+    const float top = C.oy * 0.7f, col = 236, wide = 480;
+    say(F.head, kLeft - 2, top + 62, kText, tr(T::SetupTitle));
+    say(F.note, kLeft, top + 120, kSoft, tr(T::SetupIntro), 640);
 
-    const float gap = 118;
-    float y = top + 182;
+    float y = top + 166;
     const auto row = [&](T title) {
-        rule(kLeft, kLeft + col - 72 + wide, y);
+        rule(kLeft, col + wide, y);
         say(F.strong, kLeft, y + 17, kText, tr(title));
     };
+    // Each row: one sentence, a smaller line under it, a command.
+    const auto good = [&](const std::string& s) { checkMark(col, y + 25, 13, kTeal); say(F.note, col + 22, y + 21, kText, s); };
+    const auto path = [&](const fs::path& p) { say(F.small, col, y + 48, kFaint, shorten(F.small, toUtf8(p.wstring()), wide)); };
+
     // The disc image
     row(T::DiscTitle);
     // A check that could not start for lack of the image needs it after all.
     const bool copied = v.status.copied() && !v.recheck, disc = copied || (v.disc.err == Err::None && !v.discReading);
-    if (copied) {
-        checkMark(col, y + 25, 13, kTeal);
-        say(F.note, col + 22, y + 21, kText, tr(T::DiscCopied));
-    } else if (v.discReading) say(F.note, col, y + 21, kSoft, tr(T::DiscReading));
+    float link1 = 76;
+    if (copied) good(tr(T::DiscCopied));
+    else if (v.discReading) say(F.note, col, y + 21, kSoft, tr(T::DiscReading));
     else if (disc) {
-        checkMark(col, y + 25, 13, kTeal);
-        say(F.note, col + 22, y + 21, kText, fill(tr(T::DiscFound), v.disc.version));
-        say(F.small, col, y + 47, kFaint, shorten(F.small, toUtf8(v.cfg.iso.wstring()), wide));
+        good(fill(tr(T::DiscFound), v.disc.version));
+        path(v.cfg.iso);
     } else if (!v.cfg.iso.empty()) {
         const auto p = problem(v.disc.err, v.french);
         say(F.note, col, y + 21, kEmber, p.title);
-        say(F.small, col, y + 47, kFaint, shorten(F.small, toUtf8(v.cfg.iso.wstring()), wide));
+        const std::string body = fill(p.body, v.disc.titleId);
+        say(F.small, col, y + 48, kSoft, body, wide);
+        link1 = 60 + F.small->CalcTextSizeA(F.small->FontSize, FLT_MAX, px(wide), body.c_str()).y / C.f.unit;
     } else say(F.note, col, y + 21, kSoft, tr(T::DiscAsk), wide);
-    if (!copied && link("disc", tr(v.cfg.iso.empty() ? T::Choose : T::Change), col, y + 74, F.note, true, !disc)) a.pickDisc = true;
-    y += gap;
+    if (!copied && link("disc", tr(v.cfg.iso.empty() ? T::Choose : T::Change), col, y + link1, F.note, true, !disc)) a.pickDisc = true;
+    y += 142;
 
-    // Decryption
+    // Decryption: nothing to do, unless the player prefers their own tool.
     row(T::DecryptTitle);
-    const bool hasElf = !v.cfg.eboot.empty();
-    const bool decrypt = v.status.elfReady || (hasElf ? v.elf == 1 : v.rpcs3);
-    if (v.status.elfReady) {
-        checkMark(col, y + 25, 13, kTeal);
-        say(F.note, col + 22, y + 21, kText, tr(T::DecryptDone));
-    } else {
-        if (decrypt) {
-            checkMark(col, y + 25, 13, kTeal);
-            say(F.note, col + 22, y + 21, kText, tr(hasElf ? T::DecryptElf : T::DecryptRpcs3));
-            say(F.small, col, y + 47, kFaint, shorten(F.small, toUtf8((hasElf ? v.cfg.eboot : v.cfg.rpcs3).wstring()), wide));
-        } else if (hasElf) say(F.note, col, y + 21, kEmber, tr(T::DecryptWrongElf), wide);
-        else say(F.note, col, y + 21, kSoft, tr(T::DecryptAsk), wide);
-        if (link("decrypt", tr(decrypt ? T::Change : T::Choose), col, y + 74, F.note, true, disc && !decrypt)) a.pickDecrypt = true;
+    const bool hasElf = !v.cfg.eboot.empty(), decrypt = v.status.elfReady || !hasElf || v.elf == 1;
+    if (v.status.elfReady) good(tr(T::DecryptDone));
+    else {
+        float x = col;
+        const auto command = [&](const char* id, T label) {
+            const bool hit = link(id, tr(label), x, y + (hasElf || v.rpcs3 ? 76 : 88), F.note);
+            x += widthOf(F.note, tr(label)) + 30;
+            return hit;
+        };
+        if (hasElf && v.elf != 1) say(F.note, col, y + 21, kEmber, tr(T::DecryptWrongElf), wide);
+        else if (hasElf || v.rpcs3) {
+            good(tr(hasElf ? T::DecryptElf : T::DecryptRpcs3));
+            path(hasElf ? v.cfg.eboot : v.cfg.rpcs3);
+        } else say(F.note, col, y + 17, kSoft, fill(tr(T::DecryptAsk), std::string(Rpcs3Build::version), std::to_string((Rpcs3Build::size + 500000) / 1000000)), wide);
+        const bool own = hasElf || v.rpcs3;
+        if (command("decrypt", own ? T::Change : T::DecryptOwn)) a.pickDecrypt = true;
+        if (own && command("fetch", T::DecryptFetch)) a.dropDecrypter = true;
     }
-    y += gap;
+    y += 126;
 
     // The folder
     row(T::FolderTitle);
-    const bool space = v.space.free >= v.space.needed || v.status.discReady;
-    say(F.note, col, y + 21, space ? kText : kEmber,
-        fill(tr(space ? T::SpaceOk : T::SpaceBad), gigabytes(v.space.needed), gigabytes(v.space.free)), wide);
-    say(F.small, col, y + 47, kFaint, shorten(F.small, toUtf8(v.cfg.dataDir.wstring()), wide));
-    if (link("folder", tr(T::Change), col, y + 74, F.note)) a.pickFolder = true;
-    y += gap;
+    const bool space = v.space.free >= v.space.needed || v.status.discReady, ntfs = v.space.ntfs;
+    if (space && ntfs) good(fill(tr(T::SpaceOk), gigabytes(v.space.needed), gigabytes(v.space.free)));
+    else say(F.note, col, y + 21, kEmber, ntfs ? fill(tr(T::SpaceBad), gigabytes(v.space.needed), gigabytes(v.space.free)) : tr(T::NtfsBad), wide);
+    if (space && ntfs) path(v.cfg.dataDir);
+    if (link("folder", tr(T::Change), col, y + 76, F.note)) a.pickFolder = true;
+    y += 116;
 
-    const bool ready = disc && decrypt && space && !v.busy;
+    const bool ready = disc && decrypt && space && ntfs && v.system == Err::None && !v.busy;
+    static bool wasReady = false;
+    if (ready && !wasReady) C.wantFocus = true;  // the only thing left to press
+    wasReady = ready;
     if (slab(tr(v.resumable ? T::Resume : T::Install), kLeft, y + 10, 260, 70, ready)) (v.recheck ? a.recheck : a.install) = true;
-    if (!ready && (disc || !v.discReading))
-        say(F.note, kLeft + 290, y + 34, kSoft, tr(!disc ? T::NeedDisc : !decrypt ? T::NeedDecrypt : T::NeedSpace), 320);
+    if (v.system != Err::None) {  // nothing else matters then
+        const auto p = problem(v.system, v.french);
+        say(F.note, kLeft + 286, y + 2, kEmber, p.title);
+        say(F.small, kLeft + 286, y + 27, kSoft, p.body, 370);
+    } else if (!ready && (disc || !v.discReading))
+        say(F.note, kLeft + 290, y + 34, kSoft, tr(!disc ? T::NeedDisc : !decrypt ? T::NeedDecrypt : !ntfs ? T::NeedNtfs : T::NeedSpace), 320);
 
-    const int ui = choice("ui", {"English", "Fran\u00e7ais"}, v.french ? 1 : 0, kLeft, C.H - 46, true, F.small, 18);
+    const int ui = choice("ui", {"English", "Fran\u00e7ais"}, v.french ? 1 : 0, kLeft, C.H - 44, true, F.small, 18);
     if (ui >= 0) { v.cfg.uiLanguage = ui ? "fr" : "en"; a.configChanged = true; }
+}
+
+// How far the installation is, 0 to 1, all steps together.
+float overall(const View& v) {
+    switch (v.stage) {
+    case Step::Fetch: return 0.02f * std::max(0.f, v.progress);
+    case Step::Program: return 0.02f;
+    case Step::Extract: return (v.recheck ? 0.f : 0.03f) + (v.recheck ? 0.99f : 0.95f) * std::max(0.f, v.progress);
+    case Step::Language: return 0.99f;
+    case Step::Done: return 1;
+    default: return 0;
+    }
 }
 
 void install() {
     View& v = *C.v;
     Actions& a = *C.a;
     const float y = C.oy;
-    const T names[] = {T::StepCheck, v.recheck ? T::StepRecheck : T::StepExtract, T::StepProgram, T::StepLanguage};
-    const Step steps[] = {Step::Check, Step::Extract, Step::Program, Step::Language};
-    int now = 0;
+    const T names[] = {T::StepCheck, T::StepProgram, v.recheck ? T::StepRecheck : T::StepExtract, T::StepLanguage};
+    const Step steps[] = {Step::Check, Step::Program, Step::Extract, Step::Language};
+    const bool fetching = v.stage == Step::Fetch;  // part of preparing the program
+    int now = fetching ? 1 : 0;
     for (int i = 0; i < 4; ++i) if (steps[i] == v.stage) now = i;
     if (v.stage == Step::Done) now = 4;
-    say(F.head, kLeft - 2, y + 92, kText, tr(names[std::min(now, 3)]), 400);
+    say(F.head, kLeft - 2, y + 92, kText, tr(fetching ? T::StepFetch : names[std::min(now, 3)]), 420);
 
     // Big digits, each in a cell of the same width so that they do not jitter.
+    // They count the whole installation: the copy is nearly all of it.
     const bool counting = v.stage == Step::Extract && v.progress >= 0;
-    const int percent = counting ? std::min(100, (int)(v.progress * 100)) : now > 1 ? 100 : 0;
+    const int percent = std::clamp((int)(overall(v) * 100), 0, 100);
     const std::string n = std::to_string(percent);
     const float cell = widthOf(F.digits, "0");
     float x = kLeft - 6;
@@ -375,6 +415,10 @@ void install() {
             std::snprintf(b, sizeof b, tr(T::LeftMin), min);
             say(F.note, kLeft, y + 367, kSoft, v.secondsLeft < 60 ? tr(T::LeftSec) : b);
         }
+    } else if (fetching && v.bytesTotal) {
+        const auto mb = [](std::uint64_t n) { return std::to_string((n + 500000) / 1000000); };
+        say(F.body, kLeft, y + 338, kText, fill(tr(T::Megabytes), mb(v.bytesDone), mb(v.bytesTotal)));
+        say(F.note, kLeft, y + 367, kSoft, std::string(tr(T::FetchFrom)) + ". " + tr(T::FetchOnce), 420);
     }
 
     float sy = y + 424;
@@ -402,12 +446,16 @@ void problemScreen() {
             d = gigabytes(std::strtoull(d.c_str(), nullptr, 10) << 20);
         }
     }
-    float y = C.oy + 150;
+    float y = C.oy + 120;
     y += say(F.head, kLeft - 2, y, kText, p.title, 520) + 22;
     y += say(F.body, kLeft, y, kSoft, fill(p.body, d, e), 500) + 44;
 
     const bool game = v.err == Err::GameCrash || v.err == Err::GameStart;
     const bool installed = v.status.installed();
+    if (v.err == Err::NotUnzipped) {  // nothing can be done from here
+        if (slab(tr(T::Quit), kLeft, y, 300, 74, true)) a.quit = true;
+        return;
+    }
     if (slab(tr(game ? T::PlayAgain : v.err == Err::Cancelled ? T::Resume : p.choices ? T::ChangeChoices : T::Retry), kLeft, y, 300, 74, true)) {
         if (game) a.play = true;
         else if (p.choices) a.go = Page::Setup;
@@ -419,6 +467,14 @@ void problemScreen() {
         y += 40;
     } else if (p.choices) {
         if (link("retry", tr(T::Retry), kLeft, y)) (v.recheck ? a.recheck : a.install) = true;
+        y += 40;
+    }
+    if (v.err == Err::Download || v.err == Err::DownloadAltered || v.err == Err::Unpack || v.err == Err::DecryptTimeout || v.err == Err::DecryptFailed) {
+        if (link("own", tr(T::ChooseDecrypter), kLeft, y)) a.pickDecrypt = true;
+        y += 40;
+    }
+    if (v.err == Err::NoRuntime) {
+        if (link("runtime", tr(T::GetRuntime), kLeft, y)) a.getRuntime = true;
         y += 40;
     }
     if (link("logs", tr(T::OpenLogs), kLeft, y)) a.openLogs = true;
@@ -438,10 +494,11 @@ void quitScreen() {
 void settings() {
     View& v = *C.v;
     Actions& a = *C.a;
-    const float top = C.oy * 0.7f, x0 = 316, x1 = 800;
+    const float top = C.oy * 0.7f, x0 = 316;
+    const float x1 = v.tab == Tab::Controls ? 982.f : (v.tab == Tab::General || v.tab == Tab::Display) ? 892.f : 800.f;
     say(F.head, kLeft - 2, top + 70, kText, tr(T::Settings));
 
-    const T tabs[] = {T::TabDisplay, T::TabControls, T::TabFolders, T::TabInstall};
+    const T tabs[] = {T::TabDisplay, T::TabGeneral, T::TabControls, T::TabFolders, T::TabInstall};
     const float ty = top + 172;
     for (int i = 0; i < (int)Tab::Count; ++i) {
         const float y = ty + (float)i * 44;
@@ -478,12 +535,34 @@ void settings() {
     case Tab::Display: {
         const int full = pick("full", row(tr(T::Display), nullptr, 66), {tr(T::Windowed), tr(T::FullScreen)}, v.cfg.fullscreen);
         if (full >= 0) { v.cfg.fullscreen = full == 1; a.configChanged = true; }
+        const std::vector<std::string> sizes = {"1280x720", "1600x900", "1920x1080"};
+        const int size = pick("size", row(tr(T::WindowSize), nullptr, 66), sizes,
+                              (int)(std::find(sizes.begin(), sizes.end(), v.cfg.windowSize) - sizes.begin()));
+        if (size >= 0) { v.cfg.windowSize = sizes[size]; a.configChanged = true; }
         const int vs = pick("vsync", row(tr(T::VSync), tr(T::VSyncHint), 108), onOff, v.cfg.vsync ? 0 : 1);
         if (vs >= 0) { v.cfg.vsync = vs == 0; a.configChanged = true; }
+        std::vector<std::string> levels;
+        for (int n = 0; n <= 100; n += 10) levels.push_back(std::to_string(n));
+        const bool between = v.cfg.volume % 10 != 0;
+        const auto label = std::string(tr(T::Volume)) + (between ? "  " + std::to_string(v.cfg.volume) : "");
+        const float at = row(label, nullptr, 66);
+        const int volume = choice("volume", levels, between ? -1 : v.cfg.volume / 10,
+                                  x1 - choiceWidth(levels, F.note, 20), at + 16, true, F.note, 20);
+        if (volume >= 0) { v.cfg.volume = volume * 10; a.configChanged = true; }
         const int snd = pick("sound", row(tr(T::Sound), nullptr, 66), {tr(T::SoundOn), tr(T::SoundOff)}, v.cfg.mute);
         if (snd >= 0) { v.cfg.mute = snd == 1; a.configChanged = true; }
         const int sub = pick("subtitles", row(tr(T::Subtitles), tr(T::SubtitlesHint), 88), onOff, v.cfg.subtitles ? 0 : 1);
         if (sub >= 0) { v.cfg.subtitles = sub == 0; a.configChanged = true; }
+        say(F.note, x0, y + 10, kFaint, tr(T::InGame));
+        break;
+    }
+    case Tab::General: {
+        const float discord = row("Discord", nullptr, 82);
+        const int presence = pick("discord", discord, onOff, v.cfg.discord ? 0 : 1);
+        if (presence >= 0) { v.cfg.discord = presence == 0; a.configChanged = true; }
+        say(F.note, x0, discord + 42, kFaint, tr(T::DiscordHint));
+        say(F.note, x0, y, kFaint, tr(T::DiscordGame));
+        y += 52;
         const char* codes[] = {"auto", "en", "fr"};
         const float at = row(tr(T::LauncherLanguage), nullptr, 100);
         const std::vector<std::string> langs = {tr(T::Automatic), "English", "Fran\u00e7ais"};
@@ -493,33 +572,41 @@ void settings() {
         break;
     }
     case Tab::Controls: {
-        const float k = 556, p = 660;
         y -= 14;
+        const int with = pick("confirm", row(tr(T::ConfirmWith), tr(T::ConfirmHint), 72), {tr(T::CrossA), tr(T::CircleB)}, v.cfg.confirmCircle);
+        if (with >= 0) { v.cfg.confirmCircle = with == 1; a.configChanged = true; }
+        const float k = 528, mouse = 650, p = 810, xb = 906;
+        say(F.note, mouse, y, kFaint, tr(T::Mouse));
         say(F.note, k, y, kFaint, tr(T::Keyboard));
-        say(F.note, p, y, kFaint, tr(T::Gamepad));
-        y += 28;
-        struct Line { int symbol; const char* name; std::string key, pad; };
+        say(F.note, p, y, kFaint, "PlayStation");
+        say(F.note, xb, y, kFaint, "Xbox");
+        y += 26;
+        // symbol: 0 circle, 1 cross, 2 square, 3 triangle, after the text of the PlayStation column
+        struct Line { const char* name; std::string key, ps; int symbol; std::string xbox, mouse = {}; };
+        const bool o = v.cfg.confirmCircle;
         const Line lines[] = {
-            {0, tr(T::CtlConfirm), "X", "B"},
-            {1, tr(T::CtlBack), "Z", "A"},
-            {-1, tr(T::CtlMove), tr(T::CtlArrows), tr(T::CtlDpad)},
-            {2, "", "A", "X"},
-            {3, "", "S", "Y"},
-            {-1, "L1, R1", "Q, W", "LB, RB"},
-            {-1, "L2, R2", "1, 2", "LT, RT"},
-            {-1, tr(T::CtlStart), tr(T::CtlEnter), "Start"},
-            {-1, tr(T::CtlSelect), tr(T::CtlTab), "Back"},
-            {-1, tr(T::CtlClose), tr(T::CtlEsc), ""},
+            {tr(T::CtlConfirm), "X", "", o ? 0 : 1, o ? "B" : "A", tr(T::LeftClick)},
+            {tr(T::CtlBack), "Z", "", o ? 1 : 0, o ? "A" : "B", tr(T::RightClick)},
+            {tr(T::CtlMove), tr(T::CtlArrows), tr(T::CtlDpad), -1, tr(T::CtlDpad), tr(T::Wheel)},
+            {tr(T::CtlMenu), "S", "Options, ", 3, "Menu, Y", tr(T::RightClick)},
+            {tr(T::CtlSettings), tr(T::CtlEnter), "Create", -1, "View"},
+            {tr(T::CtlDefaults), "A", "", 2, "X"},
+            {tr(T::CtlHistory), tr(T::CtlUp), tr(T::CtlUp), -1, tr(T::CtlUp), tr(T::WheelUp)},
+            {tr(T::CtlOther), "Q, W", "L1, R1", -1, "LB, RB"},
+            {tr(T::FullScreen), tr(T::FullKeys), "", -1, ""},
+            {tr(T::CtlClose), tr(T::CtlEsc), "", -1, ""},
         };
         for (const auto& l : lines) {
             rule(x0, x1, y);
-            if (l.symbol >= 0) padSymbol(l.symbol, x0, y + 11, 13, kSoft);
-            say(F.note, x0 + (l.symbol >= 0 ? 24.f : 0.f), y + 6, kText, l.name);
+            say(F.note, x0, y + 6, kText, l.name);
             say(F.note, k, y + 6, kText, l.key);
-            say(F.note, p, y + 6, kText, l.pad);
-            y += 36;
+            say(F.note, mouse, y + 6, kText, l.mouse);
+            say(F.note, p, y + 6, kText, l.ps);
+            if (l.symbol >= 0) padSymbol(l.symbol, p + widthOf(F.note, l.ps) + 1, y + 10, 13, kText);
+            say(F.note, xb, y + 6, kText, l.xbox);
+            y += 34;
         }
-        say(F.note, x0, y + 12, kFaint, tr(T::CtlNote), 480);
+        say(F.note, x0, y + 10, kFaint, tr(T::CtlNote), x1 - x0);
         break;
     }
     case Tab::Folders: {
@@ -531,7 +618,7 @@ void settings() {
         };
         const Paths paths = Paths::fromExe();
         if (folder("game", tr(T::FolderGame), v.cfg.dataDir)) a.openGame = true;
-        if (folder("saves", fill(tr(T::FolderSaves), v.cfg.language == "ja" ? japanese() : tr(T::English)), paths.saves(v.cfg))) a.openSaves = true;
+        if (folder("saves", fill(tr(T::FolderSaves), languageName(v.cfg.language)), paths.saves(v.cfg))) a.openSaves = true;
         if (folder("logs", tr(T::FolderLogs), paths.logs)) a.openLogs = true;
         break;
     }
@@ -633,8 +720,8 @@ void background() {
     const float extra = std::max(0.f, C.W - 1280) * 0.10f;
     float column = 500;
     switch (v.page) {
-    case Page::Setup: column = 770; break;
-    case Page::Settings: column = 880; break;
+    case Page::Setup: column = 780; break;
+    case Page::Settings: column = 1060; break;
     case Page::Problem: column = 660; break;
     case Page::Quit: column = 610; break;
     default: break;
@@ -679,8 +766,7 @@ void background() {
     const float whole = std::sqrt(fx * fx + fy * fy * 1.26f) + 130;
     float r = 62;
     if (installing) {
-        const float p = v.stage == Step::Extract ? 0.02f + 0.86f * std::max(0.f, v.progress)
-                      : v.stage == Step::Program ? 0.92f : v.stage == Step::Language ? 0.96f : v.stage == Step::Done ? 1.f : 0.f;
+        const float p = overall(v);
         r = 90 + (whole - 90) * p;
     } else if (v.hasArt) r = installed ? whole : 150;
     ease(A.hole, r, installed && !installing ? 2.2f : 1.6f, 0.3f);

@@ -8,6 +8,7 @@
 #include "core/sns.hpp"
 #include "core/snspatch.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -237,6 +238,8 @@ Bytes makeSnsContainer(bool badTarget) {
     append(b, {0x17, 0x00, 0x7F, 0x00});                   // wait, message end
     append(b, {0x01, 'h', 'i', 0x02, 0x17, 0x00, 0x1A, 0x00}); // narration "hi", wait, newline
     append(b, {0x18, 0x01, 'y', 0x02, 0x19, 0x01, 'Y', 0x02, 0x1B, 0x00}); // ruby y over Y, page
+    append(b, {0x62, 0x07, 0x00, 0xFF, 0xFF, 0x00, 'L', '1', 0x00, 0x37, 0x01, 0x00, 0x64, 0x00}); // link to L1 over name 0
+    append(b, {0x98, 0x02, 'o', 'k'});                     // scene title
     append(b, {0x9C, 0x00});                               // return
     while (b.size() % 4) b.push_back(0);
     put32(b, 0x108, static_cast<std::uint32_t>(b.size() - file));
@@ -314,6 +317,25 @@ void testSnsPatch() {
     sns::PatchReport bad;
     sns::applyTranslations(original, {{"nope", "x"}}, {}, bad);
     CHECK(bad.errors.size() == 1);
+
+    sns::PatchReport titled;
+    const auto t = sns::Script::parse(sns::applyTranslations(original, {{"L1@title", "In the canteen"}}, {}, titled));
+    CHECK(titled.errors.empty() && titled.replaced == 1 && t.validate().empty() && t.lines().size() == 3);
+    const auto& code = t.files[0].code;
+    const auto title = std::find_if(code.begin(), code.end(), [](const auto& in) { return in.opcode == sns::op::Title; });
+    CHECK(title != code.end() && title->size == 16);
+    sns::PatchReport named; // the lone name of a link; the name inside message m1 is part of that line
+    const auto n = sns::Script::parse(sns::applyTranslations(original, {{"L1@name", " Ann"}}, {}, named));
+    CHECK(named.errors.empty() && named.replaced == 1 && n.validate().empty());
+    CHECK(std::count_if(n.files[0].code.begin(), n.files[0].code.end(), [](const auto& in) { return in.opcode == sns::op::Name; }) == 1);
+    const auto linked = n.lines();
+    CHECK(std::any_of(linked.begin(), linked.end(), [](const auto& l) { return l.text == " Ann"; }));
+    sns::PatchReport noName;
+    sns::applyTranslations(original, {{"L1@name2", "x"}}, {}, noName);
+    CHECK(noName.errors.size() == 1);
+    sns::PatchReport longTitle;
+    sns::applyTranslations(original, {{"L1@title", std::string(64, 'x')}}, {}, longTitle);
+    CHECK(longTitle.errors.size() == 1);
 }
 
 void testAfsRebuild() {

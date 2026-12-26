@@ -15,9 +15,9 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "Imabikiso PC launcher"
+            VALUE "FileDescription", L"Imabikis\x014D Enhanced Edition launcher"
             VALUE "FileVersion", LAUNCHER_VERSION
-            VALUE "ProductName", "Imabikiso PC launcher (unofficial)"
+            VALUE "ProductName", L"Imabikis\x014D Enhanced Edition (fan-made, unofficial)"
             VALUE "ProductVersion", LAUNCHER_VERSION
             VALUE "OriginalFilename", "ImabikisoLauncher.exe"
         END

@@ -14,7 +14,7 @@ namespace ui {
 using namespace launcher;
 
 enum class Page { Setup, Install, Home, Settings, Problem, Quit };
-enum class Tab { Display, Controls, Folders, Install, Count };
+enum class Tab { Display, General, Controls, Folders, Install, Count };
 
 struct View {
     Page page = Page::Setup;
@@ -26,6 +26,8 @@ struct View {
     int elf = 0;              // cfg.eboot: 0 none, 1 recognised, -1 wrong
     bool rpcs3 = false;       // cfg.rpcs3 exists
     Space space;
+    Err system = Err::None;   // why this PC cannot run the game
+    bool justInstalled = false;
     bool resumable = false;   // an earlier installation was interrupted
 
     bool busy = false, gameRunning = false, cancelling = false, recheck = false;
@@ -48,7 +50,7 @@ struct Actions {
     std::optional<Tab> tab;
     bool configChanged = false, languageChanged = false;
     bool play = false, install = false, recheck = false, pause = false, quit = false;
-    bool pickDisc = false, pickDecrypt = false, pickFolder = false;
+    bool pickDisc = false, pickDecrypt = false, pickFolder = false, dropDecrypter = false, getRuntime = false;
     bool openGame = false, openSaves = false, openLogs = false;
     bool minimize = false, maximize = false, close = false;
 };

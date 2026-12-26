@@ -1,7 +1,7 @@
 // Imabikiso PC launcher: first-run setup from the user's own disc image,
 // language choice, a few settings, and Play. Dear ImGui on Direct3D 11.
 //
-//   ImabikisoLauncher.exe              the window
+//   ImabikisoLauncher.exe [<.iso>]     the window
 //   ImabikisoLauncher.exe --install    install without a window, from launcher.ini
 //   ImabikisoLauncher.exe --play       play without a window
 //   ImabikisoLauncher.exe --capture <folder> [<PS3_GAME parent or .iso>]
@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -43,6 +44,13 @@ namespace {
 
 // --install / --play: the same steps without a window, using launcher.ini,
 // with progress written to the console (for scripted setups and testing).
+// The data folder: the one chosen before, wherever this folder was moved since,
+// or a good place for a first installation.
+void placeData(const Paths& paths, Config& cfg) {
+    const fs::path here = paths.base / "data";
+    if (cfg.dataDir.empty() || (inspectFolder(cfg.dataDir) == Folder::Empty && inspectFolder(here) == Folder::Ours)) cfg.dataDir = paths.defaultData();
+}
+
 int headless(bool install) {
     // Keep a redirected stdout (file or pipe); otherwise write to the console
     // the launcher was started from.
@@ -54,7 +62,7 @@ int headless(bool install) {
     }
     const Paths paths = Paths::fromExe();
     Config cfg = Config::load(paths.ini);
-    if (cfg.dataDir.empty()) cfg.dataDir = paths.base / "data";
+    placeData(paths, cfg);
     State& state = *new State;  // shared with detached workers: lives until exit
     if (install) startInstall(paths, cfg, state);
     else startPlay(paths, cfg, state);
@@ -129,6 +137,9 @@ struct Probe {
     std::mutex mu;
     unsigned wanted = 0, done = 0;
     DiscInfo disc;
+    fs::path found;           // when none was chosen
+    Err system = Err::None;
+    bool systemKnown = false;
     gfx::Image art, logo;
 };
 
@@ -136,20 +147,16 @@ class App {
 public:
     App() : paths_(Paths::fromExe()), state_(*new State), probe_(std::make_shared<Probe>()) {
         v.cfg = Config::load(paths_.ini);
-        if (v.cfg.dataDir.empty()) v.cfg.dataDir = paths_.base / "data";
-        std::error_code ec;
-        if (v.cfg.iso.empty()) {  // an image next to the launcher needs no choosing
-            for (fs::directory_iterator it(paths_.base, ec), end; !ec && it != end; it.increment(ec)) {
-                auto x = it->path().extension().wstring();
-                std::transform(x.begin(), x.end(), x.begin(), ::towlower);
-                if (x == L".iso") { v.cfg.iso = it->path(); break; }
-            }
-        }
+        placeData(paths_, v.cfg);
         BOOL animations = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
         v.still = !animations;
         refresh();
         v.page = v.status.playable() ? ui::Page::Home : ui::Page::Setup;
+        if (notUnzipped(paths_)) {
+            v.page = ui::Page::Problem;
+            state_.err = Err::NotUnzipped;
+        }
         readDisc();
     }
 
@@ -180,19 +187,24 @@ public:
             v.bytesTotal = state_.bytesTotal;
             v.err = state_.err;
             v.errDetail = state_.errDetail;
-            const double t = (double)GetTickCount64() / 1000 - state_.extractStart;
-            const double got = (double)(state_.bytesDone - std::min(state_.bytesDone, state_.bytesAtStart));
-            v.secondsLeft = state_.extractStart > 0 && t > 4 && got > 0
-                                ? (double)(state_.bytesTotal - state_.bytesDone) * t / got : -1;
+            v.secondsLeft = state_.stage == Step::Extract && state_.extractStart > 0
+                                ? remaining(state_.extractStart, state_.bytesDone, state_.bytesTotal) : -1;
         }
         v.busy = busy;
         v.cancelling = busy && state_.cancel;
+        const auto now = GetTickCount64();
+        const bool ended = v.gameRunning && !playing;
+        if (ended || now - gameChecked_ >= 1000) {
+            v.cfg.reloadGame(paths_.ini, ended);
+            gameChecked_ = now;
+        }
         v.gameRunning = playing;
         if (finished != seen_) {
             seen_ = finished;
             refresh();
             const bool background = v.page == ui::Page::Home || v.page == ui::Page::Settings;
             if (v.err == Err::None || v.err == Err::NoGameExe) {
+                if (v.page == ui::Page::Install && v.status.installed()) v.justInstalled = true;
                 if (!background) v.page = v.status.installed() ? ui::Page::Home : ui::Page::Setup;
             } else if (!(v.err == Err::Cancelled && background)) v.page = ui::Page::Problem;
             if (!v.hasArt) readDisc();
@@ -203,6 +215,11 @@ public:
         if (!v.discReading && taken_ != probe_->done) {
             taken_ = probe_->done;
             v.disc = probe_->disc;
+            v.system = probe_->system;
+            if (v.cfg.iso.empty() && !probe_->found.empty()) {  // an image next to the launcher
+                v.cfg.iso = probe_->found;
+                save();
+            }
             art_ = std::move(probe_->art);
             logo_ = std::move(probe_->logo);
             uploadArt();
@@ -224,7 +241,9 @@ public:
         if (a.tab) v.tab = *a.tab;
         if (a.configChanged) save();
         if (a.languageChanged && v.status.installed() && !v.status.langReady) install(false, false);
-        if (a.play && !state_.busy) startPlay(paths_, v.cfg, state_);
+        if (a.play && !state_.busy && startPlay(paths_, v.cfg, state_)) v.justInstalled = false;
+        if (a.getRuntime) ShellExecuteW(hwnd, L"open", L"https://aka.ms/vs/17/release/vc_redist.x64.exe", nullptr, nullptr, SW_SHOWNORMAL);
+        if (a.dropDecrypter) { v.cfg.rpcs3.clear(); v.cfg.eboot.clear(); save(); }
         if (a.install) install(true, false);
         if (a.recheck) install(true, true);
         if (a.pause) state_.cancel = true;
@@ -251,19 +270,20 @@ public:
             }
     }
 
-    // A file chosen or dropped; what 0 = tell by its name.
+    // A file chosen or dropped; what 0 = tell by its name. Anything unknown is
+    // taken for the disc image, so that the screen says what is wrong with it.
     void use(const fs::path& f, int what) {
         if (f.empty() || state_.busy || state_.gameRunning) return;
         auto x = f.extension().wstring();
         std::transform(x.begin(), x.end(), x.begin(), ::towlower);
-        if (what == 0) what = x == L".iso" ? 1 : x == L".elf" || _wcsicmp(f.filename().c_str(), L"rpcs3.exe") == 0 ? 2 : 0;
+        if (what == 0) what = x == L".iso" ? 1 : x == L".elf" || _wcsicmp(f.filename().c_str(), L"rpcs3.exe") == 0 ? 2 : v.status.copied() ? 0 : 1;
         if (what == 1) { v.cfg.iso = f; save(); readDisc(); }
         else if (what == 2) {
             if (x == L".exe") { v.cfg.rpcs3 = f; v.cfg.eboot.clear(); }
             else v.cfg.eboot = f;
             save();
         } else return;
-        if (v.page == ui::Page::Home && !v.status.installed()) v.page = ui::Page::Setup;
+        if ((v.page == ui::Page::Home || v.page == ui::Page::Problem) && !v.status.installed()) v.page = ui::Page::Setup;
     }
 
     bool mayClose() {
@@ -292,9 +312,23 @@ private:
             std::lock_guard<std::mutex> lk(state_.mu);
             state_.err = Err::Settings;
             state_.errDetail = toUtf8(paths_.base.wstring());
-            state_.error = "Cannot write launcher.ini";
+            state_.error = "Cannot save settings";
             v.page = ui::Page::Problem;
         }
+    }
+
+    // Seconds left at the speed of the last half minute: drives slow down once
+    // their memory is full, and an average since the start would not show it.
+    double remaining(double start, std::uint64_t done, std::uint64_t total) {
+        const double t = (double)GetTickCount64() / 1000;
+        if (start != speedStart_) { speedStart_ = start; speed_.clear(); left_ = -1; }
+        if (speed_.empty() || t - speed_.back().first >= 1) {
+            speed_.emplace_back(t, done);
+            while (speed_.size() > 30) speed_.pop_front();
+            const double span = t - speed_.front().first, got = (double)(done - speed_.front().second);
+            left_ = span >= 4 && got > 0 ? (double)(total - done) * span / got : -1;
+        }
+        return left_;
     }
 
     void checkElf() { v.elf = v.cfg.eboot.empty() ? 0 : isSupportedElf(v.cfg.eboot) ? 1 : -1; }
@@ -305,6 +339,15 @@ private:
         if (showScreen) v.page = ui::Page::Install;
     }
 
+    // The right disc image next to the launcher, or next to its folder.
+    static fs::path findDisc(const fs::path& base) {
+        std::error_code ec;
+        for (const auto& dir : {base, base.parent_path()})
+            for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+                if (_wcsicmp(it->path().extension().c_str(), L".iso") == 0 && probeDisc(it->path()).err == Err::None) return it->path();
+        return {};
+    }
+
     void readDisc() {
         checkElf();
         unsigned ticket;
@@ -312,11 +355,13 @@ private:
             std::lock_guard<std::mutex> lk(probe_->mu);
             ticket = ++probe_->wanted;
         }
-        std::thread([p = probe_, ticket, iso = v.cfg.iso, dir = paths_.disc(v.cfg)] {
+        std::thread([p = probe_, ticket, iso = v.cfg.iso, dir = paths_.disc(v.cfg), base = paths_.base]() mutable {
             const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             DiscInfo d;
+            fs::path found;
             gfx::Image art, logo;
             try {
+                if (iso.empty()) iso = found = findDisc(base);
                 d = probeDisc(iso);
                 const auto image = [&](const char* name) {
                     auto i = gfx::decode(readDiscFile(dir, name));
@@ -328,9 +373,13 @@ private:
             } catch (const std::exception&) {  // out of memory: the launcher works without pictures
                 art = logo = {};
             }
+            const auto known = [&] { std::lock_guard<std::mutex> lk(p->mu); return p->systemKnown; };
+            const Err system = known() ? Err::None : checkSystem();
             {
                 std::lock_guard<std::mutex> lk(p->mu);
+                if (!p->systemKnown) { p->system = system; p->systemKnown = true; }
                 if (p->wanted == ticket) {
+                    p->found = found;
                     p->disc = d;
                     p->art = std::move(art);
                     p->logo = std::move(logo);
@@ -347,7 +396,9 @@ private:
     unsigned taken_ = 0;
     gfx::Image art_, logo_;
     unsigned seen_ = 0;  // State::finished
-    ULONGLONG checked_ = 0;
+    std::deque<std::pair<double, std::uint64_t>> speed_;
+    double speedStart_ = 0, left_ = -1;
+    ULONGLONG checked_ = 0, gameChecked_ = 0;
 };
 
 // --------------------------------------------------------- window ----------
@@ -527,7 +578,7 @@ HWND createWindow(HINSTANCE inst, int w, int h, bool visible) {
     const int border = frameThickness();
     const int W = std::min((int)((float)w * g_dpi) + 2 * border, (int)(a.right - a.left));
     const int H = std::min((int)((float)h * g_dpi) + border, (int)(a.bottom - a.top));
-    const HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Imabikis\u014d", WS_OVERLAPPEDWINDOW, a.left + (a.right - a.left - W) / 2,
+    const HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Imabikis\u014d Enhanced Edition", WS_OVERLAPPEDWINDOW, a.left + (a.right - a.left - W) / 2,
                                       a.top + (a.bottom - a.top - H) / 2, W, H, nullptr, nullptr, inst, nullptr);
     const BOOL dark = TRUE;
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
@@ -550,7 +601,7 @@ bool startInterface(HWND hwnd) {
 
 constexpr wchar_t kFolderProp[] = L"ImabikisoFolder";
 
-int run(HINSTANCE inst) {
+int run(HINSTANCE inst, const fs::path& dropped) {
     // One window per launcher folder: a second start brings the first one forward.
     const size_t folder = std::hash<std::wstring>()(Paths::fromExe().base.wstring());
     CreateMutexW(nullptr, FALSE, (L"ImabikisoLauncher:" + std::to_wstring(folder)).c_str());
@@ -566,6 +617,7 @@ int run(HINSTANCE inst) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     App& app = *new App;  // never destroyed: the process ends with _Exit
     g_app = &app;
+    if (!dropped.empty()) app.use(dropped, 0);
     const auto& c = app.v.cfg;
     g_hwnd = createWindow(inst, c.windowW ? c.windowW : 1280, c.windowH ? c.windowH : 720, true);
     SetPropW(g_hwnd, kFolderProp, (HANDLE)folder);
@@ -589,7 +641,7 @@ int run(HINSTANCE inst) {
         if (g_quit) {
             if (!app.playing()) break;
             // Closed while the game runs: stay unseen until it ends, to look after
-            // its process and the black surround of the full screen. Starting the
+            // its process. Starting the
             // launcher again shows this window.
             ShowWindow(g_hwnd, SW_HIDE);
             while (app.playing() && !IsWindowVisible(g_hwnd)) {
@@ -636,15 +688,14 @@ int capture(HINSTANCE inst, const fs::path& dir, const fs::path& disc) {
     ui::View base;
     base.french = true;
     base.cfg.uiLanguage = "fr";
+    base.cfg.language = "fr";
     base.cfg.iso = L"D:\\Jeux\\PS3\\忌火起草 (Japan).iso";
-    base.cfg.rpcs3 = L"C:\\Emulateurs\\RPCS3\\rpcs3.exe";
     base.cfg.dataDir = L"D:\\Jeux\\Imabikisou PC\\data";
     base.disc.err = Err::None;
     base.disc.version = "01.00";
-    base.rpcs3 = true;
     base.space = {9870000000ull, 214000000000ull, true};
     const auto art = gfx::decode(readDiscFile(disc, "PIC1.PNG")), logo = gfx::trim(gfx::decode(readDiscFile(disc, "PIC0.PNG")));
-    const auto installed = [](ui::View& v) { v.status = {true, true, true, true, false}; v.page = ui::Page::Home; };
+    const auto installed = [](ui::View& v) { v.status = {true, true, true, true, false, true}; v.page = ui::Page::Home; };
     const auto extracting = [](ui::View& v, float p) {
         v.page = ui::Page::Install;
         v.busy = true;
@@ -656,7 +707,20 @@ int capture(HINSTANCE inst, const fs::path& dir, const fs::path& disc) {
     };
     struct Shot { const char* name; int w, h; float dpi; bool art; std::function<void(ui::View&)> set; };
     const Shot shots[] = {
-        {"01-setup-empty", 1280, 720, 1, false, [](ui::View& v) { v.cfg.iso.clear(); v.cfg.rpcs3.clear(); v.rpcs3 = false; v.disc.err = Err::NoIso; }},
+        {"01-setup-empty", 1280, 720, 1, false, [](ui::View& v) { v.cfg.iso.clear(); v.disc.err = Err::NoIso; }},
+        {"01-setup-empty-en", 1280, 720, 1, false, [](ui::View& v) { v.french = false; v.cfg.iso.clear(); v.disc.err = Err::NoIso; }},
+        {"02-setup-ready-en", 1280, 720, 1, true, [](ui::View& v) { v.french = false; }},
+        {"02-setup-own-rpcs3", 1280, 720, 1, true, [](ui::View& v) { v.rpcs3 = true; v.cfg.rpcs3 = L"C:\\Emulateurs\\RPCS3\\rpcs3.exe"; }},
+        {"03-setup-wrong-disc", 1280, 720, 1, false, [](ui::View& v) { v.disc.err = Err::WrongDisc; v.disc.titleId = "BLES00000"; v.space.ntfs = false; }},
+        {"03-setup-processor", 1280, 720, 1, true, [](ui::View& v) { v.system = Err::OldProcessor; }},
+        {"03-setup-graphics-en", 1280, 720, 1, true, [](ui::View& v) { v.french = false; v.system = Err::NoGraphics; }},
+        {"04-install-fetch", 1280, 720, 1, true, [&](ui::View& v) { extracting(v, 0.6f); v.stage = Step::Fetch; v.bytesTotal = 38944468; v.bytesDone = 23000000; }},
+        {"18-problem-download", 1280, 720, 1, true, [](ui::View& v) { v.page = ui::Page::Problem; v.err = Err::Download; }},
+        {"18-problem-download-en", 1280, 720, 1, true, [](ui::View& v) { v.french = false; v.page = ui::Page::Problem; v.err = Err::Download; }},
+        {"18-problem-runtime", 1280, 720, 1, true, [](ui::View& v) { v.page = ui::Page::Problem; v.err = Err::NoRuntime; }},
+        {"18-problem-zip", 1280, 720, 1, false, [](ui::View& v) { v.page = ui::Page::Problem; v.err = Err::NotUnzipped; }},
+        {"09-home-installed", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.justInstalled = true; }},
+        {"09-home-installed-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.french = false; v.justInstalled = true; }},
         {"02-setup-ready", 1280, 720, 1, true, [](ui::View&) {}},
         {"03-setup-errors", 1280, 720, 1, false, [](ui::View& v) { v.disc.err = Err::Encrypted; v.cfg.eboot = L"D:\\EBOOT.ELF"; v.elf = -1; v.space.free = 4100000000ull; }},
         {"04-install-check", 1280, 720, 1, true, [&](ui::View& v) { extracting(v, 0); v.stage = Step::Check; v.progress = -1; }},
@@ -671,6 +735,12 @@ int capture(HINSTANCE inst, const fs::path& dir, const fs::path& disc) {
         {"13-home-no-game", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.status.gameExe = false; }},
         {"14-settings-display", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; }},
         {"15-settings-controls", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Controls; }},
+        {"14-settings-general", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::General; }},
+        {"14-settings-display-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Display; v.french = false; v.cfg.uiLanguage = "en"; }},
+        {"14-settings-general-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::General; v.french = false; v.cfg.uiLanguage = "en"; }},
+        {"15-settings-controls-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Controls; v.french = false; v.cfg.uiLanguage = "en"; }},
+        {"16-settings-folders-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Folders; v.french = false; v.cfg.uiLanguage = "en"; }},
+        {"17-settings-install-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Install; v.french = false; v.cfg.uiLanguage = "en"; }},
         {"16-settings-folders", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Folders; }},
         {"17-settings-install", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Install; }},
         {"18-problem-space", 1280, 720, 1, true, [](ui::View& v) { v.page = ui::Page::Problem; v.err = Err::NoSpace; v.errDetail = "9400/3910"; }},
@@ -731,5 +801,5 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     const std::wstring mode = argc > 1 ? argv[1] : L"";
     if (mode == L"--install" || mode == L"--play") return headless(mode == L"--install");
     if (mode == L"--capture" && argc > 2) return capture(inst, argv[2], argc > 3 ? argv[3] : L"");
-    return run(inst);
+    return run(inst, mode.rfind(L"--", 0) == 0 ? L"" : mode);  // a file dropped on the program itself
 }

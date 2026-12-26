@@ -26,12 +26,12 @@ Problem problem(Err e, bool fr) {
                     "Choisissez l’image .iso de votre exemplaire. Si vous avez déplacé le fichier, indiquez où il se trouve.");
     case Err::NotADisc:
         return pick(true, "This is not a PS3 disc image", "Ce n’est pas une image de disque PS3",
-                    "The launcher needs the complete .iso of the game, not an archive or a part of it.",
-                    "Il faut l’image .iso complète du jeu, pas une archive ni un morceau du disque.");
+                    "Choose the complete .iso of the game. If you have a .zip, .rar or .7z file, extract it first.",
+                    "Choisissez l’image .iso complète du jeu. Si vous avez un fichier .zip, .rar ou .7z, extrayez-le d’abord.");
     case Err::Encrypted:
         return pick(true, "This image is still encrypted", "Cette image est encore chiffrée",
-                    "The launcher needs a decrypted disc image, the kind RPCS3 can start.",
-                    "Il faut une image disque déchiffrée, comme celles que RPCS3 sait lancer.");
+                    "Its files cannot be read. Make a decrypted image of your disc, the kind RPCS3 can start: the RPCS3 quickstart guide explains how.",
+                    "Ses fichiers sont illisibles. Il faut une image déchiffrée de votre disque, comme celles que RPCS3 sait lancer\u00a0: le guide de démarrage de RPCS3 explique comment la faire.");
     case Err::WrongDisc:
         return pick(true, "This is another disc", "Ce n’est pas le bon disque",
                     "The image contains %s. Only the original Japanese release works: BLJM60042, version 01.00.",
@@ -63,9 +63,9 @@ Problem problem(Err e, bool fr) {
                     "%s GB are needed and only %s GB are free. Free some space or choose another drive. What is already copied is kept.",
                     "Il faut %s Go et il n’en reste que %s. Libérez de la place ou choisissez un autre disque. Ce qui est déjà copié est conservé.");
     case Err::NotNtfs:
-        return pick(true, "This drive cannot hold the English text", "Ce disque ne convient pas au texte anglais",
-                    "The translation relies on links that only NTFS drives support. Install on an NTFS drive, or play in Japanese.",
-                    "La traduction utilise des liens que seuls les disques NTFS permettent. Installez le jeu sur un disque NTFS, ou jouez en japonais.");
+        return pick(true, "This drive does not suit the game", "Ce disque ne convient pas au jeu",
+                    "%s is not in NTFS format, which the game needs. Choose a folder on another drive of this PC: Windows formats its own in NTFS.",
+                    "%s n’est pas au format NTFS, nécessaire au jeu. Choisissez un dossier sur un autre disque de ce PC\u00a0: celui de Windows est en NTFS.");
     case Err::Busy:
         return pick(false, "The game folder is in use", "Le dossier du jeu est déjà utilisé",
                     "The game or another launcher is using it. Close it, then try again.",
@@ -78,18 +78,50 @@ Problem problem(Err e, bool fr) {
         return pick(false, "The copy stopped", "La copie s’est arrêtée",
                     "Check that the disc image and the game folder are still reachable. The copy will continue where it stopped.",
                     "Vérifiez que l’image disque et le dossier du jeu sont toujours accessibles. La copie reprendra où elle s’est arrêtée.");
-    case Err::NoDecrypter:
-        return pick(true, "rpcs3.exe is missing", "rpcs3.exe est introuvable",
-                    "It is used once to decrypt the game’s program. Show the launcher where it is, or choose an EBOOT.ELF that is already decrypted.",
-                    "Il sert une seule fois, à déchiffrer le programme du jeu. Indiquez où il se trouve, ou choisissez un EBOOT.ELF déjà déchiffré.");
+    case Err::OldWindows:
+        return pick(false, "This Windows is too old", "Ce Windows est trop ancien",
+                    "The game needs 64-bit Windows 10 (version 1903 or later) or Windows 11. Run Windows Update, then try again.",
+                    "Le jeu demande Windows 10 64 bits (version 1903 ou plus récente) ou Windows 11. Lancez Windows Update, puis réessayez.");
+    case Err::OldProcessor:
+        return pick(false, "This processor cannot run the game", "Ce processeur ne peut pas lancer le jeu",
+                    "The game needs a processor with AVX2: Intel Core from 2013 on, AMD Ryzen. No setting can replace it. On a virtual machine, give it the processor of the host.",
+                    "Le jeu demande un processeur avec AVX2\u00a0: Intel Core depuis 2013, AMD Ryzen. Aucun réglage ne peut le remplacer. Dans une machine virtuelle, donnez-lui le processeur de l’hôte.");
+    case Err::NoGraphics:
+        return pick(false, "No DirectX 12 graphics card found", "Aucune carte graphique DirectX 12",
+                    "Install the latest driver from the maker of your card (NVIDIA, AMD or Intel), restart the PC, then try again. Cards from before 2012 are often too old.",
+                    "Installez le dernier pilote du fabricant de votre carte (NVIDIA, AMD ou Intel), redémarrez le PC, puis réessayez. Les cartes d’avant 2012 sont souvent trop anciennes.");
+    case Err::NotUnzipped:
+        return pick(false, "Extract the zip file first", "Extrayez d’abord le fichier zip",
+                    "The launcher was opened from inside the zip. Close it, right-click the zip, choose Extract All, then start the launcher from the new folder.",
+                    "Le lanceur a été ouvert depuis l’intérieur du zip. Fermez-le, faites un clic droit sur le zip, choisissez Extraire tout, puis lancez-le depuis le nouveau dossier.");
+    case Err::NoRuntime:
+        return pick(false, "A Microsoft component is missing", "Il manque un composant de Microsoft",
+                    "RPCS3 needs the Visual C++ runtime, which many games install. Get it from Microsoft (free, one file), run it, then try again.",
+                    "RPCS3 a besoin du composant Visual C++, que beaucoup de jeux installent. Téléchargez-le chez Microsoft (gratuit, un seul fichier), lancez-le, puis réessayez.");
+    case Err::NoVulkan:
+        return pick(false, "The graphics driver is incomplete", "Le pilote graphique est incomplet",
+                    "RPCS3 needs Vulkan, which comes with the driver. Install the latest one from the maker of your card (NVIDIA, AMD or Intel), then try again.",
+                    "RPCS3 a besoin de Vulkan, fourni avec le pilote. Installez le dernier du fabricant de votre carte (NVIDIA, AMD ou Intel), puis réessayez.");
+    case Err::Download:
+        return pick(false, "RPCS3 could not be downloaded", "RPCS3 n’a pas pu être téléchargé",
+                    "Check the internet connection, and that nothing blocks github.com, then try again. Without internet, choose an rpcs3.exe or an already decrypted EBOOT.ELF yourself.",
+                    "Vérifiez la connexion internet, et que rien ne bloque github.com, puis réessayez. Sans internet, choisissez vous-même un rpcs3.exe ou un EBOOT.ELF déjà déchiffré.");
+    case Err::DownloadAltered:
+        return pick(false, "The download is not the right file", "Le fichier téléchargé n’est pas le bon",
+                    "It differs from the official RPCS3 build, so it was thrown away without being used. Something on the network may have changed it: try again, or from another connection.",
+                    "Il diffère de la version officielle de RPCS3\u00a0: il a été jeté sans être utilisé. Le réseau l’a peut-être modifié. Réessayez, ou essayez depuis une autre connexion.");
+    case Err::Unpack:
+        return pick(false, "RPCS3 could not be unpacked", "RPCS3 n’a pas pu être extrait",
+                    "An antivirus may have blocked it: look in its quarantine, then try again. You can also choose your own rpcs3.exe.",
+                    "Un antivirus l’a peut-être bloqué\u00a0: regardez dans sa quarantaine, puis réessayez. Vous pouvez aussi choisir votre propre rpcs3.exe.");
     case Err::DecryptTimeout:
         return pick(false, "RPCS3 does not answer", "RPCS3 ne répond pas",
-                    "Start RPCS3 once by hand and close any window it shows, then try again.",
-                    "Lancez RPCS3 une fois vous-même et fermez les fenêtres qu’il affiche, puis réessayez.");
+                    "Try again. If you chose your own RPCS3, start it once by hand and close any window it shows, or let the launcher download it.",
+                    "Réessayez. Si vous avez choisi votre propre RPCS3, lancez-le une fois et fermez les fenêtres qu’il affiche, ou laissez le lanceur le télécharger.");
     case Err::DecryptFailed:
-        return pick(true, "RPCS3 could not decrypt the program", "RPCS3 n’a pas pu déchiffrer le programme",
-                    "Update RPCS3 and check that its firmware is installed, or choose an EBOOT.ELF that is already decrypted.",
-                    "Mettez RPCS3 à jour et vérifiez que son firmware est installé, ou choisissez un EBOOT.ELF déjà déchiffré.");
+        return pick(false, "RPCS3 could not decrypt the program", "RPCS3 n’a pas pu déchiffrer le programme",
+                    "An antivirus may have blocked it, or the graphics driver is missing: check both, then try again (code %s). You can also choose your own rpcs3.exe.",
+                    "Un antivirus l’a peut-être bloqué, ou le pilote graphique manque\u00a0: vérifiez les deux, puis réessayez (code %s). Vous pouvez aussi choisir votre propre rpcs3.exe.");
     case Err::WrongElf:
         return pick(true, "This program is from another version", "Ce programme vient d’une autre version",
                     "%s does not match BLJM60042, version 01.00.", "%s ne correspond pas à BLJM60042, version 01.00.");

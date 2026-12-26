@@ -67,19 +67,28 @@ if(WIN32)
   enable_language(RC)
   add_executable(ImabikisoLauncher WIN32
     launcher/main.cpp launcher/ui.cpp launcher/gfx.cpp launcher/text.cpp launcher/installer.cpp
+    launcher/download.cpp launcher/sevenzip.cpp launcher/system.cpp
     launcher/launcher.rc launcher/launcher.manifest)
   set_source_files_properties(launcher/gfx.cpp PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/scene.hlsl.inc)
   add_dependencies(ImabikisoLauncher imbk)
   target_link_libraries(ImabikisoLauncher PRIVATE imbk_core imgui d3d11 dxgi d3dcompiler dwmapi bcrypt ole32 shell32
-    shlwapi windowscodecs)
+    shlwapi windowscodecs winhttp)
 
   # `cmake --build <dir> --target launcher_package` assembles the folder to
-  # distribute, checks that nothing in it comes from the game, and zips it.
+  # distribute, checks it against its list of files, and zips it.
+  # The game program and the finished translation are not in this repository:
+  # IMBK_PACKAGE_GAME and IMBK_PACKAGE_TRANSLATION (a lang/en folder) say
+  # where they are.
+  foreach(input GAME TRANSLATION)
+    set(IMBK_PACKAGE_${input} "" CACHE PATH "For launcher_package")
+  endforeach()
   add_custom_target(launcher_package
     COMMAND ${CMAKE_COMMAND}
       -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
       -DLAUNCHER=$<TARGET_FILE:ImabikisoLauncher>
       -DIMBK=$<TARGET_FILE:imbk>
+      -DGAME=${IMBK_PACKAGE_GAME}
+      -DTRANSLATION=${IMBK_PACKAGE_TRANSLATION}
       -DOUT=${CMAKE_BINARY_DIR}/dist
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_launcher.cmake
     DEPENDS ImabikisoLauncher imbk

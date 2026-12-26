@@ -9,6 +9,7 @@
 #include <winioctl.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -18,9 +19,13 @@
 #include <sstream>
 #include <thread>
 
+#include "core/afs.hpp"
 #include "core/file.hpp"
 #include "core/game.hpp"
 #include "core/sfo.hpp"
+#include "download.hpp"
+#include "sevenzip.hpp"
+#include "system.hpp"
 
 namespace launcher {
 
@@ -82,7 +87,7 @@ static bool writeAtomic(const fs::path& file, const std::string& text) {
 }
 
 // key=value lines ("#" comments, optional BOM), used by launcher.ini and install.ini.
-static void readPairs(const fs::path& file, const std::function<void(const std::string&, const std::string&)>& on) {
+static bool readPairs(const fs::path& file, const std::function<void(const std::string&, const std::string&)>& on) {
     std::ifstream in(file, std::ios::binary);
     std::string line;
     while (std::getline(in, line)) {
@@ -92,6 +97,7 @@ static void readPairs(const fs::path& file, const std::function<void(const std::
         if (eq == std::string::npos || line[0] == '#') continue;
         on(line.substr(0, eq), line.substr(eq + 1));
     }
+    return in.eof() && !in.bad();
 }
 
 // Deletes a folder without ever following a junction or symbolic link: the
@@ -183,19 +189,115 @@ static std::string cachedSha(const fs::path& file) {
 
 // ---------------------------------------------------------------- config ----
 
+static fs::path gameIni(const fs::path& file) { return file.parent_path() / "game.ini"; }
+
+IniValues Config::gameValues() const {
+    return {{"fullscreen", fullscreen ? "1" : "0"}, {"window_size", windowSize},
+            {"vsync", vsync ? "1" : "0"}, {"volume", std::to_string(volume)},
+            {"mute", mute ? "1" : "0"}, {"subtitles", subtitles ? "1" : "0"},
+            {"confirm", confirmCircle ? "circle" : "cross"}, {"discord", discord ? "1" : "0"}};
+}
+
+IniValues Config::launcherValues() const {
+    IniValues values{{"iso", u8(iso)}, {"rpcs3", u8(rpcs3)}, {"eboot", u8(eboot)}, {"data_dir", u8(dataDir)},
+                     {"language", language}, {"ui_language", uiLanguage}};
+    if (windowW) values["window"] = std::to_string(windowW) + "," + std::to_string(windowH) + (windowMax ? ",1" : ",0");
+    return values;
+}
+
+void Config::readGame(const IniValues& values) {
+    const auto get = [&](const char* key) {
+        const auto it = values.find(key);
+        return it == values.end() ? std::string{} : it->second;
+    };
+    fullscreen = get("fullscreen") == "1";
+    vsync = get("vsync") == "1";
+    mute = get("mute") == "1";
+    subtitles = get("subtitles") != "0";
+    discord = get("discord") != "0";
+    confirmCircle = get("confirm") == "circle";
+    const auto vol = get("volume");
+    const auto end = vol.data() + vol.size();
+    unsigned n = 0;
+    const auto parsed = std::from_chars(vol.data(), end, n);
+    volume = parsed.ec == std::errc{} && parsed.ptr == end && n <= 100 ? (int)n : 100;
+    const auto size = get("window_size");
+    windowSize = size == "1600x900" || size == "1920x1080" ? size : "1280x720";
+}
+
+// Work on fresh lines, including any edits made since the last poll. Empty
+// removal set for game.ini: the game alone owns window_pos.
+static bool patchIni(const fs::path& file, const IniValues& changes, const IniValues& remove = {}) {
+    if (changes.empty() && remove.empty()) return true;
+    const fs::path tmp = fs::path(file).concat(L".launcher." + std::to_wstring(GetCurrentProcessId()) + L".tmp");
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (attempt) Sleep(25);
+        std::error_code ec;
+        const auto stamp = fs::last_write_time(file, ec);
+        const bool missing = ec == std::errc::no_such_file_or_directory;
+        if (ec && !missing) continue;
+        std::string text;
+        std::set<std::string> found;
+        if (!missing) {
+            std::ifstream in(file, std::ios::binary);
+            if (!in) continue;
+            std::string line;
+            while (std::getline(in, line)) {
+                if (line.rfind("\xEF\xBB\xBF", 0) == 0) { text += line.substr(0, 3); line.erase(0, 3); }
+                const auto eq = line.find('=');
+                const auto key = eq == std::string::npos ? "" : line.substr(0, eq);
+                if (remove.count(key)) continue;
+                if (const auto it = changes.find(key); it != changes.end()) {
+                    found.insert(key);
+                    line = key + "=" + it->second + (line.back() == '\r' ? "\r" : "");
+                }
+                text += line;
+                if (!in.eof()) text += '\n';
+            }
+            if (in.bad() || !in.eof()) continue;
+        }
+        for (const auto& [key, value] : changes) {
+            if (found.count(key)) continue;
+            if (!text.empty() && text.back() != '\n') text += '\n';
+            text += key + "=" + value + "\n";
+        }
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << text;
+        out.close();
+        if (!out) continue;
+        if (!missing && (fs::last_write_time(file, ec) != stamp || ec)) continue;
+        if (MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_WRITE_THROUGH | (missing ? 0 : MOVEFILE_REPLACE_EXISTING))) return true;
+    }
+    DeleteFileW(tmp.c_str());
+    return false;
+}
+
+void Config::reloadGame(const fs::path& file, bool force) {
+    const auto path = gameIni(file);
+    std::error_code ec;
+    const auto stamp = fs::last_write_time(path, ec);
+    if (!force && stamp == gameTime) return;
+    IniValues values;
+    if (!ec) {
+        if (!readPairs(path, [&](const auto& k, const auto& v) { values[k] = v; })) return;
+    } else if (ec != std::errc::no_such_file_or_directory || migrating) return;
+    readGame(values);
+    savedGame = gameValues();
+    gameTime = stamp;
+}
+
 Config Config::load(const fs::path& file) {
     Config c;
+    IniValues legacy;
+    const auto keys = c.gameValues();
     readPairs(file, [&](const std::string& k, const std::string& v) {
         if (k == "iso") c.iso = fromU8(v);
         else if (k == "rpcs3") c.rpcs3 = fromU8(v);
         else if (k == "eboot") c.eboot = fromU8(v);
         else if (k == "data_dir") c.dataDir = fromU8(v);
-        else if (k == "language" && (v == "ja" || v == "en")) c.language = v;
+        else if (k == "language" && (v == "ja" || v == "en" || v == "fr")) c.language = v;
         else if (k == "ui_language" && (v == "auto" || v == "fr" || v == "en")) c.uiLanguage = v;
-        else if (k == "vsync") c.vsync = v == "1";
-        else if (k == "mute") c.mute = v == "1";
-        else if (k == "subtitles") c.subtitles = v != "0";
-        else if (k == "fullscreen") c.fullscreen = v == "1";
+        else if (keys.count(k)) legacy[k] = v;
         else if (k == "window") {
             int w = 0, h = 0, m = 0;
             if (std::sscanf(v.c_str(), "%d,%d,%d", &w, &h, &m) == 3 && w >= 400 && h >= 300 && w < 20000 && h < 20000) {
@@ -203,24 +305,49 @@ Config Config::load(const fs::path& file) {
             }
         }
     });
+    std::error_code ec;
+    if (fs::exists(file, ec)) c.savedLauncher = c.launcherValues();
+    else if (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH) c.language = "fr";  // first start: like the launcher's own words
+    c.savedGame = c.gameValues();
+    c.migrating = !legacy.empty();
+    const bool exists = fs::exists(gameIni(file), ec);
+    if (ec) {
+        // Unable to tell which file owns the settings. Keep the legacy keys for next start.
+        c.migrating = false;
+        return c;
+    }
+    if (c.migrating && !exists) {
+        c.readGame(legacy);
+        for (const auto& [key, value] : legacy) c.savedGame.erase(key);
+    } else {
+        c.reloadGame(file, true);
+    }
+    if (c.migrating) c.save(file); // retry on the next save if either file was busy
     return c;
 }
 
-bool Config::save(const fs::path& file) const {
-    std::ostringstream out;
-    out << "# Imabikiso PC launcher settings\n"
-        << "iso=" << u8(iso) << "\n"
-        << "rpcs3=" << u8(rpcs3) << "\n"
-        << "eboot=" << u8(eboot) << "\n"
-        << "data_dir=" << u8(dataDir) << "\n"
-        << "language=" << language << "\n"
-        << "ui_language=" << uiLanguage << "\n"
-        << "vsync=" << (vsync ? 1 : 0) << "\n"
-        << "mute=" << (mute ? 1 : 0) << "\n"
-        << "subtitles=" << (subtitles ? 1 : 0) << "\n"
-        << "fullscreen=" << (fullscreen ? 1 : 0) << "\n";
-    if (windowW) out << "window=" << windowW << "," << windowH << "," << (windowMax ? 1 : 0) << "\n";
-    return writeAtomic(file, out.str());
+static IniValues changed(const IniValues& now, const IniValues& saved) {
+    IniValues edits;
+    for (const auto& [key, value] : now) {
+        auto it = saved.find(key);
+        if (it == saved.end() || it->second != value) edits[key] = value;
+    }
+    return edits;
+}
+
+bool Config::save(const fs::path& file) {
+    const auto game = gameValues();
+    const auto edits = changed(game, savedGame);
+    if (!edits.empty()) {
+        if (!patchIni(gameIni(file), edits)) return false;
+        savedGame = game;
+        reloadGame(file, true);
+    }
+    const auto local = launcherValues();
+    if (!patchIni(file, changed(local, savedLauncher), migrating ? game : IniValues{})) return false;
+    savedLauncher = local;
+    migrating = false;
+    return true;
 }
 
 Paths Paths::fromExe() {
@@ -237,6 +364,24 @@ Paths Paths::fromExe() {
     return p;
 }
 
+bool notUnzipped(const Paths& p) {
+    std::error_code ec;
+    wchar_t temp[MAX_PATH + 1] = L"";
+    GetTempPathW((DWORD)std::size(temp), temp);
+    for (fs::path d = p.base; d != d.parent_path(); d = d.parent_path())
+        if (fs::equivalent(d, temp, ec)) return true;
+    return false;
+}
+
+Err checkSystem() {
+    switch (checkPc()) {
+    case Pc::OldWindows: return Err::OldWindows;
+    case Pc::OldProcessor: return Err::OldProcessor;
+    case Pc::NoGraphics: return Err::NoGraphics;
+    default: return Err::None;
+    }
+}
+
 // ---------------------------------------------------------------- manifest --
 
 // data/install.ini: what was prepared, from what, and by which version of each
@@ -245,7 +390,7 @@ Paths Paths::fromExe() {
 // that step starts producing something different.
 constexpr int kDiscVersion = 1;   // extraction
 constexpr int kViewVersion = 1;   // language view + patching
-constexpr const char* kTranslations[] = {"en"};
+constexpr const char* kTranslations[] = {"en", "fr"};
 
 constexpr const char* kManifestHeader = "# Imabikiso PC: what is installed in this folder.";
 constexpr const char* kListHeader = "# imbk file list 1 ";
@@ -364,6 +509,8 @@ static const fs::path kPatched = fs::path("PS3_GAME") / "USRDIR" / "data" / "chu
 // plays from. Optional, and never in the extracted disc itself, which is what
 // the Japanese version plays from.
 static const wchar_t kSubtitles[] = L"imbk-movies.tsv";
+// Interface texts longer than the program has room for: put in place when they are drawn.
+static const wchar_t kInterface[] = L"imbk-ui.tsv";
 
 // Whether `rel` is one of the folders on the way to the patched archive.
 static bool leadsToPatched(const fs::path& rel) {
@@ -407,7 +554,8 @@ static bool langCurrent(const Paths& p, const Config& c, const Manifest& m, bool
         !matches("program", cachedSha(p.langElf(c, c.language))) || !fs::exists(disc / "PS3_GAME" / "PARAM.SFO", ec))
         return false;
     return !thorough || (matches("archive", sha256File(disc / kPatched)) && viewIntact(p.disc(c), disc) &&
-                         sha256File(p.langDir / c.language / "movies.tsv") == sha256File(disc / kSubtitles));  // both may be missing
+                         sha256File(p.langDir / c.language / "movies.tsv") == sha256File(disc / kSubtitles) &&  // both may be missing
+                         sha256File(p.langDir / c.language / "ui.tsv") == sha256File(disc / kInterface));
 }
 
 static bool discCurrent(const Paths& p, const Config& c, const Manifest& m) {
@@ -423,7 +571,7 @@ Status queryStatus(const Paths& p, const Config& c) {
     Status st;
     std::error_code ec;
     st.gameExe = fs::exists(p.game, ec);
-    const auto story = fs::file_size(p.langDir / kTranslations[0] / "story.tsv", ec);
+    const auto story = fs::file_size(p.langDir / (c.language == "ja" ? kTranslations[0] : c.language) / "story.tsv", ec);
     st.wholeStory = !ec && story > 500'000;  // the complete script takes over a megabyte
     if (c.dataDir.empty()) return st;
     const auto m = Manifest::load(p.manifest(c));
@@ -479,12 +627,21 @@ static std::uint64_t freeSpace(const fs::path& dir) {
     return GetDiskFreeSpaceExW(existingAncestor(dir).c_str(), &avail, nullptr, nullptr) ? avail.QuadPart : 0;
 }
 
+// Hard links and junctions, which the English version is made of: NTFS.
+static bool supportsLinks(const fs::path& dir) {
+    wchar_t root[MAX_PATH * 2];
+    DWORD flags = 0;
+    if (!GetVolumePathNameW(existingAncestor(dir).c_str(), root, (DWORD)std::size(root)) ||
+        !GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0)) return true;  // cannot tell
+    return (flags & FILE_SUPPORTS_HARD_LINKS) && (flags & FILE_SUPPORTS_REPARSE_POINTS);
+}
+
 Space querySpace(const Paths& p, const Config& c, const DiscInfo& disc) {
     Space sp;
     sp.free = freeSpace(c.dataDir);
     // What the disc takes, minus what an earlier run already extracted, plus
-    // room for the program, the patched archive and temporary files.
-    constexpr std::uint64_t kMargin = 256ull << 20;
+    // room for the program, RPCS3 while it is used and the patched archive.
+    constexpr std::uint64_t kMargin = 512ull << 20;
     std::uint64_t have = 0;
     const auto total = disc.bytes ? disc.bytes : kDiscBytes;
     std::error_code ec;
@@ -497,12 +654,49 @@ Space querySpace(const Paths& p, const Config& c, const DiscInfo& disc) {
         (it->path().extension() == ".part" ? sp.free : have) += size;
     }
     sp.needed = (total > have ? total - have : 0) + kMargin;
-    wchar_t root[MAX_PATH * 2];
-    DWORD flags = 0;
-    if (GetVolumePathNameW(existingAncestor(c.dataDir).c_str(), root, (DWORD)std::size(root)) &&
-        GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0))
-        sp.ntfs = (flags & FILE_SUPPORTS_HARD_LINKS) && (flags & FILE_SUPPORTS_REPARSE_POINTS);
+    sp.ntfs = supportsLinks(c.dataDir);
     return sp;
+}
+
+// data/ next to the launcher, unless that is a poor place for ten gigabytes:
+// too little room, no links, not writable, or a folder OneDrive would upload.
+// Then the drive of Windows, or else the one with the most room.
+fs::path Paths::defaultData() const {
+    const fs::path here = base / "data";
+    if (inspectFolder(here) == Folder::Ours) return here;
+    constexpr std::uint64_t kWanted = kDiscBytes + (1ull << 30);
+    const auto good = [](const fs::path& d) { return freeSpace(d) >= kWanted && supportsLinks(d); };
+    const auto synced = [&] {
+        std::error_code ec;
+        for (const wchar_t* name : {L"OneDrive", L"OneDriveConsumer", L"OneDriveCommercial"})
+            if (const wchar_t* cloud = _wgetenv(name); cloud && *cloud)
+                for (fs::path d = base; d != d.parent_path(); d = d.parent_path()) if (fs::equivalent(d, cloud, ec)) return true;
+        return false;
+    };
+    const auto writable = [&] {
+        const fs::path probe = base / (L".imbk-write-" + std::to_wstring(GetCurrentProcessId()));
+        const HANDLE h = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        CloseHandle(h);
+        return true;
+    };
+    if (good(here) && !synced() && writable()) return here;
+    wchar_t windows[MAX_PATH] = L"";
+    GetWindowsDirectoryW(windows, MAX_PATH);
+    fs::path best;
+    std::uint64_t most = 0;
+    const DWORD drives = GetLogicalDrives();
+    for (int i = 0; i < 26; ++i) {
+        const std::wstring root = std::wstring(1, (wchar_t)(L'A' + i)) + L":\\";
+        if (!(drives >> i & 1) || GetDriveTypeW(root.c_str()) != DRIVE_FIXED || !good(root)) continue;
+        const fs::path d = fs::path(root) / "Games" / "Imabikiso";
+        if (inspectFolder(d) == Folder::Ours) return d;
+        if (inspectFolder(d) != Folder::Empty) continue;
+        // Any other drive can be a slow or removable one.
+        const auto room = towupper(windows[0]) == root[0] ? ~0ull : freeSpace(root);
+        if (room > most) { most = room; best = d; }
+    }
+    return best.empty() ? here : best;
 }
 
 // ---------------------------------------------------------------- state -----
@@ -654,6 +848,11 @@ static int runProcess(const std::wstring& cmdline, const fs::path& cwd, State& s
 
 // ---------------------------------------------------------------- steps -----
 
+static void requireNtfs(const Paths& p, const Config& c) {
+    if (!querySpace(p, c, {}).ntfs)
+        fail(Err::NotNtfs, "The game folder must be on an NTFS drive.", u8(fs::absolute(c.dataDir).root_path()));
+}
+
 static void stepVerify(const Paths& p, const Config& c, State& s) {
     s.setStep(Step::Check, "Checking your disc image", -1.f);
     const auto d = probeDisc(c.iso);
@@ -740,39 +939,92 @@ static bool adoptLegacy(const Paths& p, const Config& c, State& s, Manifest& m) 
     return true;
 }
 
-static void stepElf(const Paths& p, const Config& c, State& s, Manifest& m) {
+// The official RPCS3 build, for the time of one decryption: its program and
+// libraries only, which is all `--decrypt` needs.
+static fs::path fetchRpcs3(const fs::path& dir, State& s) {
+    s.setStep(Step::Fetch, std::string("Downloading RPCS3 ") + Rpcs3Build::version + " from github.com/RPCS3", 0.f);
+    s.setBytes(0, Rpcs3Build::size);
+    Download got;
+    for (int attempt = 1; ; ++attempt) {
+        got = download(Rpcs3Build::host, Rpcs3Build::path, Rpcs3Build::size, s.cancel, [&](std::uint64_t n) { s.setBytes(n, Rpcs3Build::size); });
+        checkCancel(s);
+        if (got.error.empty()) break;
+        s.addLog("Download failed: " + got.error);
+        if (attempt == 3) fail(Err::Download, "RPCS3 could not be downloaded: " + got.error, got.error);
+        for (int i = 0; i < 10 * attempt && !s.cancel; ++i) Sleep(100);
+    }
+    const auto hash = sha256Text(std::string(got.data.begin(), got.data.end()));
+    s.addLog("RPCS3 archive sha256 " + hash);
+    if (hash != Rpcs3Build::sha256) fail(Err::DownloadAltered, "The downloaded file is not the expected RPCS3 build. It was not used.");
+
+    s.setStep(Step::Program, "Preparing the game executable", -1.f);
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    try {
+        const auto wanted = [](const std::wstring& name) {
+            if (name.find_first_of(L"/\\:") != std::wstring::npos) return false;
+            return sameName(name, L"rpcs3.exe") || sameName(fs::path(name).extension(), L".dll");
+        };
+        unpack7z(got.data, wanted, [&](const std::wstring& name, std::span<const std::uint8_t> data) {
+            checkCancel(s);
+            std::ofstream out(dir / name, std::ios::binary);
+            out.write((const char*)data.data(), (std::streamsize)data.size());
+            out.close();
+            if (!out) throw std::runtime_error("cannot write " + toUtf8(name));
+        });
+    } catch (const Fail&) {
+        throw;
+    } catch (const std::exception& e) {
+        fail(Err::Unpack, std::string("RPCS3 could not be unpacked: ") + e.what(), u8(dir));
+    }
+    return dir / "rpcs3.exe";
+}
+
+static void stepElf(const Paths& p, const Config& c, State& s, Manifest& m, bool disc) {
     const fs::path out = p.elf(c), tmp = p.temp(c);
     s.setStep(Step::Program, "Preparing the game executable", -1.f);
     std::error_code ec;
+    // Whatever happens, neither RPCS3 nor the decrypted copy stays behind.
+    struct Cleaner { fs::path dir; ~Cleaner() { for (int i = 0; i < 20 && !removeTree(dir); ++i) Sleep(100); } } const cleaner{tmp};
     fs::path elf;
     if (!c.eboot.empty()) {
         elf = c.eboot;
         if (!fs::exists(elf, ec)) fail(Err::WrongElf, "EBOOT.ELF not found: " + u8(elf), u8(elf));
     } else {
-        if (c.rpcs3.empty() || !fs::exists(c.rpcs3, ec))
-            fail(Err::NoDecrypter, "Choose rpcs3.exe (used once to decrypt EBOOT.BIN), or a decrypted EBOOT.ELF.", u8(c.rpcs3));
         if (!removeTree(tmp)) fail(Err::Locked, "Cannot remove " + u8(tmp) + ": a file in it is in use.", u8(tmp));
         fs::create_directories(tmp);
+        const auto program = readDiscFile(disc ? p.disc(c) : c.iso, "USRDIR/EBOOT.BIN");
+        if (program.empty()) fail(Err::AlteredDisc, "EBOOT.BIN cannot be read from the disc.");
         const fs::path bin = tmp / "EBOOT.BIN";
-        fs::copy_file(p.disc(c) / "PS3_GAME" / "USRDIR" / "EBOOT.BIN", bin, fs::copy_options::overwrite_existing);
-        s.addLog("Decrypting EBOOT.BIN with RPCS3...");
-        const int rc = runProcess(quote(c.rpcs3) + L" --decrypt " + quote(bin), tmp, s,
-                                  [&](const std::string& l) { s.addLog(l); }, 5 * 60 * 1000);
-        if (rc == kCancelled) removeTree(tmp);
-        checkCancel(s);
-        if (rc == kTimedOut) fail(Err::DecryptTimeout, "RPCS3 did not finish decrypting within 5 minutes. Use a decrypted EBOOT.ELF instead.");
-        elf = tmp / "EBOOT.elf";
-        if (!fs::exists(elf, ec))
-            fail(Err::DecryptFailed, "RPCS3 did not produce EBOOT.elf (exit code " + std::to_string(rc) +
-                 "). It needs a recent RPCS3 with --decrypt, or give a decrypted EBOOT.ELF.");
+        if (!writeAtomic(bin, std::string(program.begin(), program.end()))) fail(Err::NotWritable, "Cannot write " + u8(bin), u8(c.dataDir));
+        if (sha256File(bin) == kElfSha256) elf = bin;  // an image whose program was decrypted beforehand
+        else {
+            const bool own = !c.rpcs3.empty() && fs::is_regular_file(c.rpcs3, ec);
+            const fs::path rpcs3 = own ? c.rpcs3 : fetchRpcs3(tmp / "rpcs3", s);
+            s.addLog("Decrypting EBOOT.BIN with " + std::string(own ? "the RPCS3 you chose" : "RPCS3") + "...");
+            // A missing library is reported here, not in a Windows box of its own.
+            const UINT mode = SetErrorMode(SEM_FAILCRITICALERRORS);
+            const int rc = runProcess(quote(rpcs3) + L" --decrypt " + quote(bin), tmp, s, [&](const std::string& l) { s.addLog(l); }, 2 * 60 * 1000);
+            SetErrorMode(mode);
+            checkCancel(s);
+            if (rc == kTimedOut) fail(Err::DecryptTimeout, "RPCS3 did not finish decrypting within 2 minutes.");
+            elf = tmp / "EBOOT.elf";
+            if (!fs::exists(elf, ec)) {
+                char code[24];
+                std::snprintf(code, sizeof code, "0x%X", (unsigned)rc);
+                fail(Err::DecryptFailed, std::string("RPCS3 did not produce EBOOT.elf (exit code ") + code + ").", code);
+            }
+        }
     }
     const auto hash = sha256File(elf);
     s.addLog("EBOOT.ELF sha256 " + hash);
-    if (hash != kElfSha256) fail(Err::WrongElf, "This EBOOT.ELF is not the supported one (BLJM60042 v01.00).", u8(elf));
+    if (hash != kElfSha256) {
+        if (c.eboot.empty()) fail(Err::AlteredDisc, "The decrypted program is not the supported one (BLJM60042 v01.00).");
+        fail(Err::WrongElf, "This EBOOT.ELF is not the supported one (BLJM60042 v01.00).", u8(elf));
+    }
     if (!fs::equivalent(elf, out, ec)) imbk::Slice::wholeFile(elf).copyTo(out);
     m.kv["program.sha256"] = hash;
     m.save(p.manifest(c));
-    removeTree(tmp);
     fs::remove(c.dataDir / ".elf-verified", ec);  // marker of older launchers
 }
 
@@ -856,15 +1108,44 @@ static void applyMenu(const fs::path& tsv, const fs::path& elfIn, const fs::path
         fail(Err::NotWritable, "Cannot write " + u8(elfOut), u8(elfOut.parent_path()));
 }
 
+// Translated files of the patched archive other than the script: menu pictures,
+// flowchart titles, recaps. A file in lang/<language>/files takes the place of
+// the archive entry of the same name. The game reads pictures at fixed places,
+// so their size and header must match. Optional, like the subtitles.
+static void applyFiles(const fs::path& dir, const fs::path& archive) {
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return;
+    imbk::Bytes whole;
+    {
+        const auto afs = imbk::Afs::parse(imbk::Slice::wholeFile(archive));
+        std::map<std::string, imbk::Bytes> parts;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string name = u8(it->path().filename());
+            const auto* e = afs.find(name);
+            if (!e) fail(Err::LangFiles, "The game has no such file: " + u8(it->path()), u8(it->path()));
+            auto data = imbk::Slice::wholeFile(it->path()).readAll();
+            const auto old = afs.data(*e).readAll();
+            if (sameName(it->path().extension(), L".dds") &&
+                (data.size() != old.size() || data.size() < 128 || std::memcmp(data.data(), old.data(), 128) != 0))
+                fail(Err::LangFiles, "This picture does not match the game's: " + u8(it->path()), u8(it->path()));
+            parts[name] = std::move(data);
+        }
+        if (ec) fail(Err::LangFiles, "Cannot read " + u8(dir), u8(dir));
+        if (parts.empty()) return;
+        whole = afs.rebuild(parts);
+    }
+    if (!writeAtomic(archive, std::string(whole.begin(), whole.end())))
+        fail(Err::NotWritable, "Cannot write " + u8(archive), u8(archive.parent_path()));
+}
+
 static void stepLanguage(const Paths& p, const Config& c, State& s, Manifest& m) {
     const std::string l = c.language;
     if (l == "ja") return;
     const fs::path story = p.langDir / l / "story.tsv", root = p.langRoot(c, l);
     std::error_code ec;
     if (!fs::exists(story, ec)) fail(Err::LangFiles, "Missing translation file " + u8(story), u8(story));
-    s.setStep(Step::Language, "Preparing the " + std::string(l == "en" ? "English" : l) + " version", -1.f);
-    if (!querySpace(p, c, {}).ntfs)
-        fail(Err::NotNtfs, "The translation needs the data folder on an NTFS drive.", u8(fs::absolute(c.dataDir).root_path()));
+    s.setStep(Step::Language, "Preparing the " + std::string(l == "en" ? "English" : l == "fr" ? "French" : l) + " version", -1.f);
+    requireNtfs(p, c);
     // Always rebuilt from scratch: it takes a second or two, and a view that is
     // half old and half new cannot happen. The manifest vouches for it last.
     refuseLinks({c.dataDir / "lang", root});
@@ -884,10 +1165,13 @@ static void stepLanguage(const Paths& p, const Config& c, State& s, Manifest& m)
     checkCancel(s);
     if (rc == kNotStarted) fail(Err::NoTool, "imbk.exe does not start.", u8(p.imbk));
     if (rc != 0) fail(Err::Patch, "Applying the translation failed (see the log).");
+    applyFiles(p.langDir / l / "files", p.langDisc(c, l) / kPatched);
     applyMenu(p.langDir / l / "menu.tsv", p.elf(c), p.langElf(c, l));
-    if (std::ifstream movies(p.langDir / l / "movies.tsv", std::ios::binary); movies) {
-        const fs::path out = p.langDisc(c, l) / kSubtitles;
-        if (!writeAtomic(out, std::string(std::istreambuf_iterator<char>(movies), {})))
+    for (const auto& [name, to] : {std::pair("movies.tsv", kSubtitles), std::pair("ui.tsv", kInterface)}) {
+        std::ifstream texts(p.langDir / l / name, std::ios::binary);
+        if (!texts) continue;
+        const fs::path out = p.langDisc(c, l) / to;
+        if (!writeAtomic(out, std::string(std::istreambuf_iterator<char>(texts), {})))
             fail(Err::NotWritable, "Cannot write " + u8(out), u8(out.parent_path()));
     }
     const std::string k = "lang." + l + ".";
@@ -958,7 +1242,13 @@ bool startInstall(const Paths& p, const Config& c, State& s, bool recheck) {
     runWorker(s, s.busy, [p, c, &s, recheck] {
         openLog(p, s);
         std::error_code ec;
+        if (notUnzipped(p)) fail(Err::NotUnzipped, "The launcher was started from inside its zip file.");
         if (!fs::exists(p.imbk, ec)) fail(Err::NoTool, "imbk.exe is missing next to the launcher.", u8(p.imbk));
+        s.setStep(Step::Check, "Checking this PC", -1.f);
+        if (const Err e = checkSystem(); e != Err::None)
+            fail(e, e == Err::OldWindows ? "Windows 10 version 1903 or later is needed."
+                  : e == Err::OldProcessor ? "This processor lacks AVX2, which the game needs."
+                                           : "No DirectX 12 graphics card (feature level 11_0) was found.");
         checkFolder(p, c);
         fs::create_directories(c.dataDir, ec);
         if (ec) fail(Err::NotWritable, "Cannot create " + u8(c.dataDir), u8(c.dataDir));
@@ -966,13 +1256,23 @@ bool startInstall(const Paths& p, const Config& c, State& s, bool recheck) {
         auto m = Manifest::load(p.manifest(c));
         if (m.kv.empty()) m.save(p.manifest(c));  // from here on the folder is ours
         const bool disc = discCurrent(p, c, m) || adoptLegacy(p, c, s, m);
+        const bool decrypt = cachedSha(p.elf(c)) != kElfSha256;
+        if (decrypt && c.eboot.empty()) switch (checkRpcs3Parts()) {
+        case Parts::NoRuntime: fail(Err::NoRuntime, "Microsoft's Visual C++ runtime is missing: RPCS3 needs it.");
+        case Parts::NoVulkan: fail(Err::NoVulkan, "vulkan-1.dll is missing: RPCS3 needs a complete graphics driver.");
+        default: break;
+        }
         if (!disc || recheck) {
             if (c.iso.empty() || !fs::exists(c.iso, ec))
                 fail(Err::NoIso, "Choose your Imabikiso disc image (.iso) first.", u8(c.iso));
             stepVerify(p, c, s);
-            stepUnpack(p, c, s, m, recheck || m.get("check") == "pending");
+            if (!disc) {
+                requireNtfs(p, c);
+                checkSpace(p, c, probeDisc(c.iso));
+            }
         }
-        if (cachedSha(p.elf(c)) != kElfSha256) stepElf(p, c, s, m);
+        if (decrypt) stepElf(p, c, s, m, disc);
+        if (!disc || recheck) stepUnpack(p, c, s, m, recheck || m.get("check") == "pending");
         if (!langCurrent(p, c, m, true)) stepLanguage(p, c, s, m);
         if (!fs::exists(p.game, ec))
             fail(Err::NoGameExe, "Game files ready, but game\\ImabikisoPC.exe is missing next to the launcher.", u8(p.game));
@@ -984,7 +1284,11 @@ bool startInstall(const Paths& p, const Config& c, State& s, bool recheck) {
 // ---------------------------------------------------------------- play ------
 
 static std::wstring environmentWith(const std::map<std::wstring, std::wstring>& set) {
-    std::map<std::wstring, std::wstring> env;
+    // Windows environment names are case-insensitive, including inherited overrides.
+    const auto less = [](const std::wstring& a, const std::wstring& b) {
+        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+    };
+    std::map<std::wstring, std::wstring, decltype(less)> env(less);
     if (wchar_t* block = GetEnvironmentStringsW()) {
         for (const wchar_t* e = block; *e; e += wcslen(e) + 1) {
             const std::wstring kv = e;
@@ -993,8 +1297,9 @@ static std::wstring environmentWith(const std::map<std::wstring, std::wstring>& 
         }
         FreeEnvironmentStringsW(block);
     }
-    // Test hooks must never leak into normal play.
-    for (const wchar_t* k : {L"PAD_SCRIPT", L"PAD_FILE", L"LD_FRAME_DUMP", L"AUDIO_WAV", L"IMBK_SUBTITLES"}) env.erase(k);
+    // Strip test hooks and legacy settings inherited from the parent process.
+    for (const wchar_t* k : {L"PAD_SCRIPT", L"PAD_FILE", L"LD_FRAME_DUMP", L"AUDIO_WAV",
+                             L"IMBK_SUBTITLES", L"IMBK_CONFIRM", L"RSX_VSYNC", L"AUDIO_HOST_MUTE"}) env.erase(k);
     for (const auto& [k, v] : set) env[k] = v;
     std::wstring out;
     for (const auto& [k, v] : env) out += k + L"=" + v + L'\0';
@@ -1020,44 +1325,6 @@ static HWND gameWindow(DWORD pid, bool any = false) {
     return f.found;
 }
 
-// The port opens a fixed 1280x720 window and scales its picture to the window
-// size, so full screen is done from here: no border, as large as the screen
-// allows in 16:9, over a black backdrop when the screen has another shape.
-class FullScreen {
-public:
-    ~FullScreen() { if (backdrop_) DestroyWindow(backdrop_); }
-
-    void apply(HWND game) {
-        MONITORINFO mi{};
-        mi.cbSize = sizeof mi;
-        GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST), &mi);
-        const RECT& r = mi.rcMonitor;
-        const int W = r.right - r.left, H = r.bottom - r.top;
-        const int w = std::min(W, H * 16 / 9), h = std::min(H, W * 9 / 16);
-        if (W - w > 2 || H - h > 2) {
-            WNDCLASSW wc{};
-            wc.lpfnWndProc = [](HWND b, UINT m, WPARAM a, LPARAM l) -> LRESULT {
-                if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATEANDEAT;
-                return DefWindowProcW(b, m, a, l);
-            };
-            wc.hInstance = GetModuleHandleW(nullptr);
-            wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-            wc.lpszClassName = L"ImabikisoBackdrop";
-            RegisterClassW(&wc);
-            backdrop_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, r.left, r.top, W, H,
-                                        nullptr, nullptr, wc.hInstance, nullptr);
-            if (backdrop_) ShowWindow(backdrop_, SW_SHOWNOACTIVATE);
-        }
-        SetWindowLongPtrW(game, GWL_STYLE,
-                          (GetWindowLongPtrW(game, GWL_STYLE) & ~(LONG_PTR)WS_OVERLAPPEDWINDOW) | WS_POPUP);
-        SetWindowPos(game, HWND_TOP, r.left + (W - w) / 2, r.top + (H - h) / 2, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
-        SetForegroundWindow(game);
-    }
-
-private:
-    HWND backdrop_ = nullptr;
-};
-
 bool startPlay(const Paths& p, const Config& c, State& s) {
     if (s.busy || s.gameRunning.exchange(true)) return false;
     resetErrors(s);
@@ -1080,19 +1347,18 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
         fs::create_directories(p.logs);
         std::map<std::wstring, std::wstring> settings{
             {L"PS3_VFS_ROOT", vfs.wstring()},
-            {L"PS3_TITLE", ja ? L"Imabikiso PC" : L"Imabikiso PC - English draft"},
-            {L"PS3_ENTER_BUTTON", L"circle"},
+            {L"PS3_TITLE", L"Imabikis\u014d Enhanced Edition"},
+            {L"PS3_ENTER_BUTTON", L"circle"},   // what the game is told; the game program swaps the buttons itself
+            {L"IMBK_SETTINGS", gameIni(p.ini).wstring()},
+            {L"IMBK_LANGUAGE", fromU8(c.language).wstring()},
             {L"RSX_LIVE_DRAW", L"1"},
-            {L"RSX_VSYNC", c.vsync ? L"1" : L"0"},
             {L"PS3_VERBOSE", L"0"},
             {L"AUDIO_FILL_CURSOR", L"1"},
-            {L"AUDIO_HOST_MUTE", c.mute ? L"1" : L"0"},
             {L"AUDIO_HOST_PRIORITY", L"1"},
             {L"SPU_HOST_PRIORITY", L"1"},
             // Crash / hang reports (minidumps) go next to the game logs.
             {L"IMBK_DUMP_DIR", p.logs.wstring()},
         };
-        if (!c.subtitles) settings[L"IMBK_SUBTITLES"] = L"0";
         const std::wstring env = environmentWith(settings);
         SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
         const auto openLogFile = [&](const char* name) {
@@ -1130,21 +1396,16 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
         if (!ok) fail(Err::GameStart, "Cannot start game\\ImabikisoPC.exe (Windows error " + std::to_string(why) + ")", std::to_string(why));
         CloseHandle(pi.hThread);
         {
-            FullScreen fullScreen;
             HWND window = nullptr;
             ULONGLONG gone = 0;
             bool opened = false;
-            // Also serves the messages of the backdrop window.
             for (;;) {
-                const DWORD w = MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, opened ? 250 : 50, QS_ALLINPUT);
+                const DWORD w = WaitForSingleObject(pi.hProcess, opened ? 250 : 50);
                 if (w == WAIT_OBJECT_0 || w == WAIT_FAILED) break;
-                MSG msg;
-                while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
                 DWORD owner = 0;
                 if (window && GetWindowThreadProcessId(window, &owner) && owner == pi.dwProcessId) continue;
                 window = gameWindow(pi.dwProcessId);
                 if (window) {
-                    if (!opened && c.fullscreen) fullScreen.apply(window);
                     opened = true;
                     gone = 0;
                 } else if (opened && !gameWindow(pi.dwProcessId, true)) {
@@ -1166,7 +1427,10 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
         char hex[16];
         std::snprintf(hex, sizeof hex, "0x%lX", (unsigned long)code);
         const std::string msg = std::string("Game closed (exit code ") + hex + "). Logs: logs\\game.err.txt";
-        if (code != 0) fail(Err::GameCrash, msg, hex);
+        if (code != 0) {
+            if (const Err e = checkSystem(); e != Err::None) fail(e, msg);  // the likely reason
+            fail(Err::GameCrash, msg, hex);
+        }
         s.addLog(msg);
     });
     return true;

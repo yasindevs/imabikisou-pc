@@ -109,7 +109,67 @@ Bytes applyTranslations(const Script& script, const std::map<std::string, std::s
 
     // file -> first instruction index -> (end index, new bytes)
     std::vector<std::map<std::size_t, std::pair<std::size_t, Bytes>>> plan(script.files.size());
+
+    // Scene titles, shown in the history: opcode 98, UTF-8 without a final 0. Their ids are "<label>@title",
+    // "<label>@title2"... after the label they stand under.
+    struct Title {
+        std::size_t file, instruction;
+        std::string text;
+    };
+    std::unordered_map<std::string, Title> titles;
+
+    // Character names that stand alone between two lines (the word of a link: 62 ... 64) belong to no line. Their
+    // ids are "<label>@name", "<label>@name2"... and any text can take their place.
+    std::vector<std::vector<bool>> inLine(script.files.size());
+    for (std::size_t fi = 0; fi < script.files.size(); ++fi) inLine[fi].resize(script.files[fi].code.size());
+    for (const auto& l : lines)
+        for (std::size_t i = l.first; i < l.last; ++i) inLine[l.file][i] = true;
+    std::unordered_map<std::string, std::pair<std::size_t, std::size_t>> loneNames; // file, instruction
+
+    for (std::size_t fi = 0; fi < script.files.size(); ++fi) {
+        const auto& f = script.files[fi];
+        std::string label;
+        int count = 0, nameCount = 0;
+        for (std::size_t i = 0; i < f.code.size(); ++i) {
+            const auto& in = f.code[i];
+            if (in.opcode == op::Label) {
+                label = script.labelName(in);
+                count = nameCount = 0;
+            } else if (in.opcode == op::Name && !inLine[fi][i]) {
+                loneNames[label + "@name" + (++nameCount > 1 ? std::to_string(nameCount) : "")] = {fi, i};
+            } else if (in.opcode == op::Title && in.size > 2) {
+                const auto at = script.bytes().begin() + f.codeBase + in.offset;
+                titles[label + "@title" + (++count > 1 ? std::to_string(count) : "")] = {fi, i, std::string(at + 2, at + in.size)};
+            }
+        }
+    }
     for (const auto& [id, text] : translations) {
+        if (const auto t = titles.find(id); t != titles.end()) {
+            if (text.empty() || text.size() > 63) {
+                report.errors.push_back(id + ": a title takes 1 to 63 bytes");
+            } else if (text == t->second.text) {
+                ++report.unchanged;
+            } else {
+                Bytes title{op::Title, static_cast<std::uint8_t>(text.size())};
+                title.insert(title.end(), text.begin(), text.end());
+                plan[t->second.file][t->second.instruction] = {t->second.instruction + 1, std::move(title)};
+                ++report.replaced;
+            }
+            continue;
+        }
+        if (const auto n = loneNames.find(id); n != loneNames.end()) {
+            if (text.empty()) {
+                report.errors.push_back(id + ": a name cannot be empty");
+                continue;
+            }
+            try {
+                plan[n->second.first][n->second.second] = {n->second.second + 1, encodeLine(text)};
+                ++report.replaced;
+            } catch (const FormatError& e) {
+                report.errors.push_back(id + ": " + e.what());
+            }
+            continue;
+        }
         const auto it = byId.find(id);
         if (it == byId.end()) {
             report.errors.push_back("unknown line id " + id);
@@ -212,14 +272,29 @@ Bytes applyTranslations(const Script& script, const std::map<std::string, std::s
     // End-to-end check: the result must parse, validate, and render the requested text for every line.
     const auto patched = Script::parse(out);
     for (const auto& p : patched.validate()) report.errors.push_back("patched script: " + p);
-    std::unordered_map<std::string, std::string> rendered;
-    for (const auto& l : patched.lines()) rendered[l.id] = l.text;
-    for (const auto& [id, text] : translations) {
-        const auto it = rendered.find(id);
-        if (it == rendered.end()) report.errors.push_back(id + ": line missing after patching");
-        else if (it->second != text) report.errors.push_back(id + ": renders as \"" + it->second + "\" after patching");
+    // Compared in script order, not by id: a replaced lone name is a line of its own and moves the numbers after it.
+    std::map<std::pair<std::size_t, std::size_t>, std::pair<std::string, std::string>> expected; // file, instruction -> id, text
+    for (const auto& l : lines) {
+        const auto t = translations.find(l.id);
+        expected[{l.file, l.first}] = {l.id, t == translations.end() ? l.text : t->second};
     }
-    if (lines.size() != rendered.size()) report.errors.push_back("line count changed after patching");
+    for (const auto& [id, at] : loneNames)
+        if (const auto t = translations.find(id); t != translations.end()) expected[at] = {id, t->second};
+    const auto rendered = patched.lines();
+    if (rendered.size() != expected.size()) report.errors.push_back("line count changed after patching");
+    auto shown = rendered.begin();
+    for (const auto& [at, line] : expected) {
+        if (shown == rendered.end()) break;
+        // A lone name in a narration block takes the drawn signs behind it (<3F:..>) into its new line.
+        const std::string_view text = shown->text;
+        const bool signs = loneNames.contains(line.first) && text.starts_with(line.second) &&
+                           text.substr(line.second.size()).starts_with("<3F:") && text.find('>', line.second.size()) == text.size() - 1;
+        if (text != line.second && !signs) {
+            report.errors.push_back(line.first + ": renders as \"" + shown->text + "\" after patching");
+            break; // everything after it may be shifted
+        }
+        ++shown;
+    }
     return out;
 }
 
