@@ -24,7 +24,10 @@ struct Release {
 };
 
 constexpr const wchar_t* kReleasesHost = L"api.github.com";
-constexpr const wchar_t* kReleasesPath = L"/repos/yasindevs/imabikisou-pc/releases?per_page=20";
+// By the number of the project, not the name of its owner: that name can change,
+// and someone else could then take the old one. The list gives the SHA-256 that
+// the package must have, so its own address may hold a name.
+constexpr const wchar_t* kReleasesPath = L"/repositories/1419783937/releases?per_page=20";
 
 // Whether version `a` came out after `b`: beta-1, beta-2, v1.0-beta.1, v1.0, v1.0.1.
 // False when either name is of another kind.

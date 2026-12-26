@@ -7,7 +7,7 @@
 
 **A fan-made PC edition of a Japanese horror visual novel, in English and French.**
 
-Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-3)**
+Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yassdevs/imabikisou-pc/releases/tag/beta-3)**
 
 [What's new](#whats-new-in-this-version) · [What you need](#what-you-need) · [Progress](#where-it-stands) · [Roadmap](docs/roadmap.md)
 
@@ -71,7 +71,7 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## Download
 
-**[Beta 3, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-3)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does nothing without your own disc image.
+**[Beta 3, 26 December 2026](https://github.com/yassdevs/imabikisou-pc/releases/tag/beta-3)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does nothing without your own disc image.
 
 1. Extract the whole zip into a folder.
 2. Start `ImabikisoLauncher.exe` and drop your `.iso` on its window.
@@ -79,7 +79,7 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 Already have beta 2? Open the launcher and click the update line. From beta 1, extract the new zip over its folder: the saves stay, and only what changed is prepared again.
 
-Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** nobody has played it from start to end yet, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yasindevs/imabikisou-pc/issues).
+Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** nobody has played it from start to end yet, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yassdevs/imabikisou-pc/issues).
 
 ## Where it stands
 

@@ -197,7 +197,7 @@ bool putBack(const fs::path& base, const Places& at) {
 // ------------------------------------------------------------- releases ----
 
 std::wstring Release::path() const {
-    const std::string s = "/yasindevs/imabikisou-pc/releases/download/" + tag + "/" + kPackage;
+    const std::string s = "/yassdevs/imabikisou-pc/releases/download/" + tag + "/" + kPackage;
     return {s.begin(), s.end()};  // ASCII: see version()
 }
 

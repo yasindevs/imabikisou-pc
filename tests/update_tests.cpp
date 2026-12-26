@@ -211,7 +211,7 @@ void testReleases() {
     CHECK(tag("[" + draft + "]") == "none");
     const auto r = newest("[" + release("beta-2") + "]", "beta-1");
     CHECK(r && r->size == 14202380 && r->sha256 == std::string(64, 'a'));
-    CHECK(r && r->path() == L"/yasindevs/imabikisou-pc/releases/download/beta-2/Imabikiso-Enhanced-Edition.zip");
+    CHECK(r && r->path() == L"/yassdevs/imabikisou-pc/releases/download/beta-2/Imabikiso-Enhanced-Edition.zip");
     for (const char* bad : {"", "{}", "[", "[{]", "[{\"a\":}]", "<html></html>", "[1,]", "[\"a]", "[] x"}) CHECK(throws([&] { newest(bad, "beta-1"); }));
     CHECK(throws([&] { newest(std::string(5000, '['), "beta-1"); }));
 }
