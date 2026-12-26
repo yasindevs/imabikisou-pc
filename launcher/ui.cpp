@@ -14,6 +14,7 @@
 #include "download.hpp"
 #include "resource.h"
 #include "text.hpp"
+#include "update.hpp"
 #include "ui.hpp"
 
 namespace ui {
@@ -93,6 +94,8 @@ std::string fill(const char* f, const std::string& a, const std::string& b = {})
     }
     return out;
 }
+
+std::string versionText(const std::string& tag) { return versionName(tag, C.v->french); }
 
 std::string gigabytes(std::uint64_t bytes) {
     char b[32];
@@ -277,10 +280,23 @@ void home() {
     if (v.justInstalled && v.status.gameExe) {
         checkMark(kLeft, y + 455, 12, kTeal);
         say(F.note, kLeft + 22, y + 450, kText, tr(T::Installed), 380);
+    } else if (v.justUpdated && v.status.gameExe) {
+        checkMark(kLeft, y + 455, 12, kTeal);
+        say(F.note, kLeft + 22, y + 450, kText, fill(tr(T::UpdateDone), versionText(LAUNCHER_RELEASE)), 380);
     } else say(F.note, kLeft, y + 450, v.status.gameExe ? kFaint : kEmber,
         v.status.gameExe ? tr(ja ? T::JapaneseNote : v.status.wholeStory ? T::EnglishNoteAll : T::EnglishNote) : tr(T::MissingGame), 300);
 
     const float by = C.H - 176;
+    const auto dot = [&](float at) { C.dl->AddCircleFilled(ImVec2(px(kLeft + 4), px(at + 14)), px(4), fade(kEmber, appear(at))); };
+    if (v.busy && v.stage == Step::Update) {
+        const std::string now = fill(tr(T::UpdateRunning), std::to_string(std::clamp((int)(v.progress * 100), 0, 100)));
+        dot(by - 40);
+        say(F.body, kLeft + 18, by - 40, kText, now);
+        if (v.progress < 1 && link("cancel", tr(T::Cancel), kLeft + 18 + widthOf(F.body, now) + 26, by - 40, nullptr, !v.cancelling)) a.pause = true;
+    } else if (v.update == Update::Ready) {
+        dot(by - 40);
+        if (link("update", fill(tr(T::UpdateTo), versionText(v.updateTag)), kLeft + 18, by - 40, nullptr, idle)) a.update = true;
+    }
     if (link("settings", tr(T::Settings), kLeft, by)) a.go = Page::Settings;
     if (link("saves", tr(T::Saves), kLeft, by + 40)) a.openSaves = true;
     if (link("quit", tr(T::Quit), kLeft, by + 80)) a.quit = true;
@@ -451,6 +467,7 @@ void problemScreen() {
     y += say(F.body, kLeft, y, kSoft, fill(p.body, d, e), 500) + 44;
 
     const bool game = v.err == Err::GameCrash || v.err == Err::GameStart;
+    const bool update = v.err == Err::UpdateDownload || v.err == Err::UpdateFiles;
     const bool installed = v.status.installed();
     if (v.err == Err::NotUnzipped) {  // nothing can be done from here
         if (slab(tr(T::Quit), kLeft, y, 300, 74, true)) a.quit = true;
@@ -458,11 +475,12 @@ void problemScreen() {
     }
     if (slab(tr(game ? T::PlayAgain : v.err == Err::Cancelled ? T::Resume : p.choices ? T::ChangeChoices : T::Retry), kLeft, y, 300, 74, true)) {
         if (game) a.play = true;
+        else if (update) a.update = true;
         else if (p.choices) a.go = Page::Setup;
         else (v.recheck ? a.recheck : a.install) = true;
     }
     y += 112;
-    if (!game && !p.choices && !installed) {
+    if (!game && !update && !p.choices && !installed) {
         if (link("choices", tr(T::ChangeChoices), kLeft, y)) a.go = Page::Setup;
         y += 40;
     } else if (p.choices) {
@@ -569,6 +587,8 @@ void settings() {
         const int cur = v.cfg.uiLanguage == "en" ? 1 : v.cfg.uiLanguage == "fr" ? 2 : 0;
         const int l = pick("uilang", at, langs, cur);
         if (l >= 0) { v.cfg.uiLanguage = codes[l]; a.configChanged = true; }
+        const int up = pick("updates", row(tr(T::UpdateStart), tr(T::UpdateStartHint), 108), onOff, v.cfg.checkUpdates ? 0 : 1);
+        if (up >= 0) { v.cfg.checkUpdates = up == 0; a.configChanged = true; }
         break;
     }
     case Tab::Controls: {
@@ -631,6 +651,17 @@ void settings() {
         const float at2 = row(tr(T::Verify), tr(T::VerifyHint), 126);
         if (link("verify", start, x1 - widthOf(F.body, start), at2 + 14, nullptr, !v.busy && !v.gameRunning && v.disc.err == Err::None))
             a.recheck = true;
+        const float at3 = row(tr(T::Updates), nullptr, 96);
+        const std::string have = versionText(LAUNCHER_RELEASE);
+        const bool ready = v.update == Update::Ready, running = v.busy && v.stage == Step::Update;
+        say(F.note, x0, at3 + 42, ready ? kText : kFaint,
+            running ? fill(tr(T::UpdateRunning), std::to_string(std::clamp((int)(v.progress * 100), 0, 100)))
+            : ready ? fill(tr(T::UpdateReady), versionText(v.updateTag), have)
+            : fill(tr(v.update == Update::Checking ? T::UpdateChecking : v.update == Update::Latest ? T::UpdateLatest
+                      : v.update == Update::Unreachable ? T::UpdateUnreachable : T::UpdateHave), have), 460);
+        const std::string look = tr(ready ? T::UpdateNow : T::UpdateCheck);
+        if (link("look", look, x1 - widthOf(F.body, look), at3 + 14, nullptr, !v.busy && !v.gameRunning && v.update != Update::Checking))
+            (ready ? a.update : a.checkUpdate) = true;
         rule(x0, x1, y);
         say(F.note, x0, y + 14, kFaint, fill(tr(T::Version), LAUNCHER_VERSION));
         break;

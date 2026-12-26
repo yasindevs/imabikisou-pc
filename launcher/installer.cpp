@@ -15,6 +15,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -26,6 +27,7 @@
 #include "download.hpp"
 #include "sevenzip.hpp"
 #include "system.hpp"
+#include "update.hpp"
 
 namespace launcher {
 
@@ -200,7 +202,7 @@ IniValues Config::gameValues() const {
 
 IniValues Config::launcherValues() const {
     IniValues values{{"iso", u8(iso)}, {"rpcs3", u8(rpcs3)}, {"eboot", u8(eboot)}, {"data_dir", u8(dataDir)},
-                     {"language", language}, {"ui_language", uiLanguage}};
+                     {"language", language}, {"ui_language", uiLanguage}, {"check_updates", checkUpdates ? "1" : "0"}};
     if (windowW) values["window"] = std::to_string(windowW) + "," + std::to_string(windowH) + (windowMax ? ",1" : ",0");
     return values;
 }
@@ -297,6 +299,7 @@ Config Config::load(const fs::path& file) {
         else if (k == "data_dir") c.dataDir = fromU8(v);
         else if (k == "language" && (v == "ja" || v == "en" || v == "fr")) c.language = v;
         else if (k == "ui_language" && (v == "auto" || v == "fr" || v == "en")) c.uiLanguage = v;
+        else if (k == "check_updates") c.checkUpdates = v != "0";
         else if (keys.count(k)) legacy[k] = v;
         else if (k == "window") {
             int w = 0, h = 0, m = 0;
@@ -1432,6 +1435,47 @@ bool startPlay(const Paths& p, const Config& c, State& s) {
             fail(Err::GameCrash, msg, hex);
         }
         s.addLog(msg);
+    });
+    return true;
+}
+
+// ---------------------------------------------------------------- update ----
+
+bool startUpdate(const Paths& p, const Config& c, State& s, const Release& r) {
+    if (s.gameRunning || s.busy.exchange(true)) return false;
+    resetErrors(s);
+    runWorker(s, s.busy, [p, c, &s, r] {
+        openLog(p, s);
+        s.setStep(Step::Update, "Downloading version " + r.tag + " from github.com", 0.f);
+        s.setBytes(0, r.size);
+        Download got;
+        for (int attempt = 1; ; ++attempt) {
+            got = download(L"github.com", r.path().c_str(), r.size, s.cancel, [&](std::uint64_t n) { s.setBytes(n, r.size); });
+            checkCancel(s);
+            if (got.error.empty()) break;
+            s.addLog("Download failed: " + got.error);
+            if (attempt == 3) fail(Err::UpdateDownload, "The new version could not be downloaded: " + got.error, got.error);
+            for (int i = 0; i < 10 * attempt && !s.cancel; ++i) Sleep(100);
+        }
+        if (sha256Text(std::string(got.data.begin(), got.data.end())) != r.sha256)
+            fail(Err::UpdateDownload, "The downloaded file is not the published one. It was not used.");
+        PackageFiles files;
+        try {
+            files = packageFiles(got.data);
+        } catch (const std::exception& e) {
+            fail(Err::UpdateDownload, e.what());
+        }
+        checkCancel(s);
+        // Not beside a game started from another launcher folder on the same data.
+        std::optional<DataLock> lock;
+        if (inspectFolder(c.dataDir) == Folder::Ours) lock.emplace(c.dataDir);
+        s.setStep(Step::Update, "Replacing the files", 1.f);
+        try {
+            s.addLog(std::to_string(replaceFiles(p.base, files)) + " files replaced");
+        } catch (const UpdateError& e) {
+            fail(Err::UpdateFiles, std::string(e.what()) + ": " + u8(e.file), u8(e.file));
+        }
+        s.updated = true;
     });
     return true;
 }

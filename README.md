@@ -7,7 +7,7 @@
 
 **A fan-made PC edition of a Japanese horror visual novel, in English and French.**
 
-Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-1)**
+Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-2)**
 
 [What's new](#whats-new-in-this-version) · [What you need](#what-you-need) · [Progress](#where-it-stands) · [Roadmap](docs/roadmap.md)
 
@@ -22,12 +22,12 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 ## What it adds
 
 - **English text.** The whole story script, the menus, the flowchart, the recaps, and subtitles for videos. Lines that the original only speaks aloud are also written on screen, in step with the voice.
-- **French text.** The same, in French, new in this beta.
+- **French text.** The same, in French.
 - **Japanese stays available.** Pick the language in the launcher. Each one keeps its own saves.
 - **Your controls.** PlayStation 5 and Xbox controllers, keyboard, or mouse alone. The button pictures follow the device in your hands, and you choose which button confirms.
 - **Saving that can be trusted.** 16 slots, automatic saves, a question before a save is replaced, and a spare copy of the previous one.
 - **PC options inside the game.** Full screen, window size, vertical sync, volume, subtitles, Discord status.
-- **A launcher.** It checks your disc image, prepares everything once, then it is just Play. In English and French.
+- **A launcher.** It checks your disc image, prepares everything once, then it is just Play. It also installs new versions, when you click. In English and French.
 
 | An early scene | The game's settings |
 |:---:|:---:|
@@ -37,7 +37,12 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## What's new in this version
 
-*26 December 2026, beta 1.* The October version of this page showed a prototype that reached the first classroom. It has since become the Enhanced Edition:
+*Beta 2, 26 December 2026.*
+
+- **Choices with hidden answers are repaired.** In a few choices, only one answer can be read and the others are question marks. A mouse click did nothing there, the lines ran off the screen, and stray pieces of letters could cover the text: it was easy to get stuck. Click a hidden line, or press Down, to see the next answer; click the red one to take it.
+- **Updates from the launcher.** It tells you when a new version is out and installs it with one click. Saves and settings stay. Coming from beta 1, download this one by hand a last time.
+
+*Beta 1, the same day.* The October version of this page showed a prototype that reached the first classroom. It has since become the Enhanced Edition:
 
 | | October prototype | Now |
 |---|---|---|
@@ -62,11 +67,13 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## Download
 
-**[Beta 1, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-1)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does nothing without your own disc image.
+**[Beta 2, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-2)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does nothing without your own disc image.
 
 1. Extract the whole zip into a folder.
 2. Start `ImabikisoLauncher.exe` and drop your `.iso` on its window.
 3. Press Install, wait a few minutes, choose the language, press Play.
+
+Already have beta 1? Extract the new zip over its folder: the saves stay, and only what changed is prepared again. From now on the launcher can do it for you.
 
 Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** nobody has played it from start to end yet, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yasindevs/imabikisou-pc/issues).
 
@@ -77,7 +84,7 @@ Windows may warn about an unknown publisher, because the programs are not signed
 The game runs, and it is still being tested. These figures are our own estimates, made the same way as in October: [how they are worked out](docs/roadmap.md#how-the-percentages-work).
 
 - **Translation:** all 19,018 entries of the story script have an English draft and a French one. Both were made by AI, and no person has read them all through. Expect odd phrasing and mistakes.
-- **Tested:** the opening, close to two hours of play from the start, choices, menus, saving and loading. An automatic run has shown about a third of all the text without a crash since the last fix. **The game has not been played from start to end**, so later chapters may still freeze or show something wrong.
+- **Tested:** the opening, about three hours of play from the start, choices, menus, saving and loading. An automatic run has shown about a third of all the text without a crash since the last fix. **The game has not been played from start to end**, so later chapters may still freeze or show something wrong.
 - **Known flaws:** the opening video skips a few frames, there are rare tiny gaps in the sound, and long flowchart titles are cut short.
 - **Picture:** the original 1280 × 720, scaled to your screen. Only the menu pictures that held Japanese words were redrawn, in English and French; nothing is upscaled.
 - **Not tried yet:** other PCs than the developer's, and an Xbox controller by hand (a PlayStation 5 controller was used, over Bluetooth).
@@ -103,7 +110,7 @@ This is a human-directed project built with a lot of help from AI: **Claude** (A
 | [`translations/`](translations/) | An early sample of the English text, and the workflow |
 | [`docs/`](docs/) | Notes on the game's file formats |
 
-The launcher, `imbk` and the translation tools are those of beta 1. The code around the game (`native/`, `patches/`) is still behind the beta: the newest work there has not been published yet. The recompiled game code is never included.
+The launcher, `imbk` and the translation tools are those of beta 2. The code around the game (`native/`, `patches/`) is still behind the beta: the newest work there has not been published yet. The recompiled game code is never included.
 
 Build the tools with CMake 3.20+, a C++20 compiler and Ninja:
 

@@ -22,8 +22,10 @@ RPCS3 needs Microsoft's Visual C++ runtime, which most PCs have: if it is
 missing, the launcher says so and gives the link.
 
 Saves: profiles\<language>\gamedata. Logs, if something goes wrong: logs.
-To update, extract the new version over this folder: only what changed is
-prepared again, and the saves stay.
+Updates: when a new version is out, the launcher says so and installs it with one
+click; the saves and settings stay. At the start it asks github.com for the
+latest version; Settings, General turns that off. You can also extract a new
+version over this folder yourself.
 
 Français
 --------
@@ -47,8 +49,10 @@ RPCS3 a besoin du composant Visual C++ de Microsoft, présent sur la plupart des
 PC : s'il manque, le lanceur le dit et donne le lien.
 
 Sauvegardes : profiles\<langue>\gamedata. Journaux, en cas de problème : logs.
-Pour mettre à jour, extrayez la nouvelle version par-dessus ce dossier : seul
-ce qui a changé est préparé de nouveau, et les sauvegardes restent.
+Mises à jour : quand une nouvelle version sort, le lanceur le dit et l'installe en
+un clic ; les sauvegardes et les réglages restent. Au démarrage, il demande à
+github.com la dernière version ; cela se coupe dans Réglages, Général. Vous
+pouvez aussi extraire vous-même une nouvelle version par-dessus ce dossier.
 
 The translations were made by machine. / Les traductions ont été faites par une machine.
 Not affiliated with SEGA or Spike Chunsoft. / Sans lien avec SEGA ni Spike Chunsoft.

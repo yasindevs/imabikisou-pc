@@ -11,7 +11,7 @@
 namespace launcher {
 
 Download download(const wchar_t* host, const wchar_t* path, std::uint64_t size, const std::atomic<bool>& cancel,
-                  const std::function<void(std::uint64_t)>& progress) {
+                  const std::function<void(std::uint64_t)>& progress, bool exact) {
     struct Close { void operator()(void* h) const { WinHttpCloseHandle(h); } };
     using Handle = std::unique_ptr<void, Close>;
     Download d;
@@ -42,7 +42,7 @@ Download download(const wchar_t* host, const wchar_t* path, std::uint64_t size, 
         d.error = "the server answered " + std::to_string(status);
         return d;
     }
-    d.data.reserve((size_t)size);
+    if (exact) d.data.reserve((size_t)size);
     std::vector<std::uint8_t> buffer(64 << 10);
     while (!cancel) {
         DWORD got = 0;
@@ -56,7 +56,7 @@ Download download(const wchar_t* host, const wchar_t* path, std::uint64_t size, 
         d.data.insert(d.data.end(), buffer.begin(), buffer.begin() + got);
         progress(d.data.size());
     }
-    if (!cancel && d.data.size() != size) {
+    if (!cancel && exact && d.data.size() != size) {
         d.error = "the file is incomplete";
         d.data.clear();
     }

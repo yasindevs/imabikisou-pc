@@ -110,6 +110,14 @@ Problem problem(Err e, bool fr) {
         return pick(false, "The download is not the right file", "Le fichier téléchargé n’est pas le bon",
                     "It differs from the official RPCS3 build, so it was thrown away without being used. Something on the network may have changed it: try again, or from another connection.",
                     "Il diffère de la version officielle de RPCS3\u00a0: il a été jeté sans être utilisé. Le réseau l’a peut-être modifié. Réessayez, ou essayez depuis une autre connexion.");
+    case Err::UpdateDownload:
+        return pick(false, "The new version could not be downloaded", "La nouvelle version n’a pas pu être téléchargée",
+                    "Nothing was changed. Check the internet connection, and that nothing blocks github.com, then try again.",
+                    "Rien n’a été modifié. Vérifiez la connexion internet, et que rien ne bloque github.com, puis réessayez.");
+    case Err::UpdateFiles:
+        return pick(false, "The new version could not be put in place", "La nouvelle version n’a pas pu être mise en place",
+                    "Windows does not let %s be replaced. Your version was kept. Close what may be using it, or look in your antivirus, then try again.",
+                    "Windows empêche de remplacer %s. Votre version a été conservée. Fermez ce qui peut s’en servir, ou regardez dans votre antivirus, puis réessayez.");
     case Err::Unpack:
         return pick(false, "RPCS3 could not be unpacked", "RPCS3 n’a pas pu être extrait",
                     "An antivirus may have blocked it: look in its quarantine, then try again. You can also choose your own rpcs3.exe.",

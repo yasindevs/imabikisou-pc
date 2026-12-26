@@ -67,12 +67,25 @@ if(WIN32)
   enable_language(RC)
   add_executable(ImabikisoLauncher WIN32
     launcher/main.cpp launcher/ui.cpp launcher/gfx.cpp launcher/text.cpp launcher/installer.cpp
-    launcher/download.cpp launcher/sevenzip.cpp launcher/system.cpp
+    launcher/download.cpp launcher/sevenzip.cpp launcher/unzip.cpp launcher/update.cpp launcher/system.cpp
     launcher/launcher.rc launcher/launcher.manifest)
   set_source_files_properties(launcher/gfx.cpp PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/scene.hlsl.inc)
   add_dependencies(ImabikisoLauncher imbk)
   target_link_libraries(ImabikisoLauncher PRIVATE imbk_core imgui d3d11 dxgi d3dcompiler dwmapi bcrypt ole32 shell32
     shlwapi windowscodecs winhttp)
+
+  # A launcher of an older release than the published one offers the update:
+  # that is how it is tried out for real (launcher/README.md).
+  set(LAUNCHER_RELEASE "" CACHE STRING "Release name of the launcher, instead of the one in launcher/resource.h")
+  if(LAUNCHER_RELEASE)
+    target_compile_definitions(ImabikisoLauncher PRIVATE LAUNCHER_RELEASE="${LAUNCHER_RELEASE}")
+  endif()
+  if(BUILD_TESTING)
+    add_executable(update_tests tests/update_tests.cpp launcher/update.cpp launcher/unzip.cpp)
+    target_include_directories(update_tests PRIVATE launcher)
+    target_link_libraries(update_tests PRIVATE imbk_core)
+    add_test(NAME update_tests COMMAND update_tests)
+  endif()
 
   # `cmake --build <dir> --target launcher_package` assembles the folder to
   # distribute, checks it against its list of files, and zips it.

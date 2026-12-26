@@ -28,8 +28,9 @@ struct Download {
 };
 
 // Fetches https://<host><path> into memory, following https redirections only.
-// Never reads more than `size` bytes. `progress` gets the bytes so far.
+// Never reads more than `size` bytes, and fails if fewer come unless `exact` is
+// false. `progress` gets the bytes so far.
 Download download(const wchar_t* host, const wchar_t* path, std::uint64_t size, const std::atomic<bool>& cancel,
-                  const std::function<void(std::uint64_t)>& progress);
+                  const std::function<void(std::uint64_t)>& progress, bool exact = true);
 
 } // namespace launcher

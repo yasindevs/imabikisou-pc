@@ -15,6 +15,7 @@ using namespace launcher;
 
 enum class Page { Setup, Install, Home, Settings, Problem, Quit };
 enum class Tab { Display, General, Controls, Folders, Install, Count };
+enum class Update { Unknown, Checking, Latest, Ready, Unreachable };
 
 struct View {
     Page page = Page::Setup;
@@ -29,6 +30,9 @@ struct View {
     Err system = Err::None;   // why this PC cannot run the game
     bool justInstalled = false;
     bool resumable = false;   // an earlier installation was interrupted
+    Update update = Update::Unknown;
+    std::string updateTag;    // the version that is Ready
+    bool justUpdated = false;
 
     bool busy = false, gameRunning = false, cancelling = false, recheck = false;
     Step stage = Step::None;
@@ -50,6 +54,7 @@ struct Actions {
     std::optional<Tab> tab;
     bool configChanged = false, languageChanged = false;
     bool play = false, install = false, recheck = false, pause = false, quit = false;
+    bool checkUpdate = false, update = false;
     bool pickDisc = false, pickDecrypt = false, pickFolder = false, dropDecrypter = false, getRuntime = false;
     bool openGame = false, openSaves = false, openLogs = false;
     bool minimize = false, maximize = false, close = false;

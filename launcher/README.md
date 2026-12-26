@@ -40,6 +40,27 @@ disc image. This repository contains no game data.
    under `profiles/<language>/gamedata`: 16 slots, with the previous version of
    each kept beside it in a folder named `.old-...`.
 
+## Updates
+
+At the start (Settings, General turns it off), or from Settings, Installation,
+the launcher asks GitHub for the list of releases and offers a later one than
+its own. Nothing is fetched before the player clicks. Then it downloads
+`Imabikiso-Enhanced-Edition.zip` of that release, compares its SHA-256 with the
+one GitHub gives, and puts the files in place of the old ones: programs and
+translations, never `data`, `profiles`, `logs` or the settings. What is replaced
+waits in `.update`; if a file cannot be replaced, or the PC stops halfway, the
+old version comes back. The launcher then starts again, and the translation is
+prepared again when the game is started.
+
+For a release to be offered, its tag must be `beta-N`, `vX.Y`, `vX.Y.Z` or
+`vX.Y-beta.N`, and `LAUNCHER_RELEASE` in `resource.h` must have been set to that
+tag before the package was built. Someone with a final version is not offered
+betas.
+
+To try it out, configure with `-DLAUNCHER_RELEASE=beta-0`: that launcher takes
+the published release for a newer one. `ImabikisoLauncher.exe --update` does the
+same without a window. Work on a copy: it replaces the files beside it.
+
 ## Settings and controls
 
 Interface in English and French (follows Windows, can be changed), with mouse,
@@ -56,7 +77,7 @@ handles full screen, chooses a size that fits and remembers the window position.
   video subtitles (translated versions only).
 - **General** includes Discord Rich Presence (on by default). Your profile shows
   that you are playing without revealing story details. The launcher language
-  is set separately here and stays in `launcher.ini`.
+  and the search for updates are set separately here and stay in `launcher.ini`.
 - **Controls** lets you confirm with Cross / A or Circle / B. In the game,
   left-click to confirm or advance a line and right-click to go back or open
   the story menu. Scroll to move in menus. Scroll up during the story to
@@ -71,6 +92,7 @@ For scripts and testing, the same settings apply without a launcher window.
 ```bat
 ImabikisoLauncher.exe --install > install.log
 ImabikisoLauncher.exe --play
+ImabikisoLauncher.exe --update
 ```
 
 ## What is checked before anything is copied

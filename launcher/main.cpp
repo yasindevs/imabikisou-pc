@@ -4,6 +4,7 @@
 //   ImabikisoLauncher.exe [<.iso>]     the window
 //   ImabikisoLauncher.exe --install    install without a window, from launcher.ini
 //   ImabikisoLauncher.exe --play       play without a window
+//   ImabikisoLauncher.exe --update     install a newer version, if there is one
 //   ImabikisoLauncher.exe --capture <folder> [<PS3_GAME parent or .iso>]
 //                                      draws every screen to PNG files
 #define _CRT_SECURE_NO_WARNINGS
@@ -23,6 +24,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <thread>
 
 #include "imgui.h"
@@ -33,6 +35,8 @@
 #include "resource.h"
 #include "text.hpp"
 #include "ui.hpp"
+#include "update.hpp"
+#include "download.hpp"
 
 using namespace launcher;
 
@@ -51,7 +55,27 @@ void placeData(const Paths& paths, Config& cfg) {
     if (cfg.dataDir.empty() || (inspectFolder(cfg.dataDir) == Folder::Empty && inspectFolder(here) == Folder::Ours)) cfg.dataDir = paths.defaultData();
 }
 
-int headless(bool install) {
+// One launcher per folder: the window's and --update both replace its files.
+HANDLE claimFolder(const fs::path& base, size_t& folder) {
+    folder = std::hash<std::wstring>()(base.wstring());
+    return CreateMutexW(nullptr, FALSE, (L"ImabikisoLauncher:" + std::to_wstring(folder)).c_str());
+}
+
+// The latest version GitHub has, if newer than this one. False: no usable answer.
+bool askGitHub(std::optional<Release>& found) {
+    const std::atomic<bool> never{false};
+    const auto got = download(kReleasesHost, kReleasesPath, 4 << 20, never, [](std::uint64_t) {}, false);
+    if (!got.error.empty()) return false;
+    try {
+        found = newest(std::string(got.data.begin(), got.data.end()), LAUNCHER_RELEASE);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+int headless(const std::wstring& mode) {
+    const bool play = mode == L"--play";
     // Keep a redirected stdout (file or pipe); otherwise write to the console
     // the launcher was started from.
     const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -64,13 +88,22 @@ int headless(bool install) {
     Config cfg = Config::load(paths.ini);
     placeData(paths, cfg);
     State& state = *new State;  // shared with detached workers: lives until exit
-    if (install) startInstall(paths, cfg, state);
-    else startPlay(paths, cfg, state);
+    if (mode == L"--update") {
+        size_t folder;
+        claimFolder(paths.base, folder);
+        if (GetLastError() == ERROR_ALREADY_EXISTS) { std::puts("Close the launcher first."); return 1; }
+        cleanUpdate(paths.base);
+        std::optional<Release> r;
+        if (!askGitHub(r)) { std::puts("GitHub did not answer."); return 1; }
+        if (!r) { std::puts("Already the latest version: " LAUNCHER_RELEASE); return 0; }
+        startUpdate(paths, cfg, state, *r);
+    } else if (play) startPlay(paths, cfg, state);
+    else startInstall(paths, cfg, state);
     size_t shown = 0;
     float lastP = -2.f;
     for (;;) {
         Sleep(200);
-        const bool running = install ? state.busy.load() : state.gameRunning.load();
+        const bool running = play ? state.gameRunning.load() : state.busy.load();
         {
             std::lock_guard<std::mutex> lk(state.mu);
             // `shown` counts every line ever logged; the deque drops old ones.
@@ -143,9 +176,16 @@ struct Probe {
     gfx::Image art, logo;
 };
 
+// What GitHub answered about newer versions.
+struct Updates {
+    std::mutex mu;
+    ui::Update state = ui::Update::Unknown;
+    Release release;
+};
+
 class App {
 public:
-    App() : paths_(Paths::fromExe()), state_(*new State), probe_(std::make_shared<Probe>()) {
+    App() : paths_(Paths::fromExe()), state_(*new State), probe_(std::make_shared<Probe>()), updates_(std::make_shared<Updates>()) {
         v.cfg = Config::load(paths_.ini);
         placeData(paths_, v.cfg);
         BOOL animations = TRUE;
@@ -156,13 +196,20 @@ public:
         if (notUnzipped(paths_)) {
             v.page = ui::Page::Problem;
             state_.err = Err::NotUnzipped;
-        }
+        } else if (v.cfg.checkUpdates) lookForUpdate();
         readDisc();
     }
 
     ui::View v;
 
     bool working() const { return state_.busy; }
+    bool updated() const { return state_.updated; }
+    // Closed during an update: not in the middle of replacing the files.
+    void finishUpdate() {
+        const auto replacing = [&] { std::lock_guard<std::mutex> lk(state_.mu); return state_.busy && state_.stage == Step::Update; };
+        state_.cancel = true;
+        for (int i = 0; i < 100 && replacing(); ++i) Sleep(100);
+    }
     bool playing() const { return state_.gameRunning; }
 
     void refresh() {
@@ -189,6 +236,11 @@ public:
             v.errDetail = state_.errDetail;
             v.secondsLeft = state_.stage == Step::Extract && state_.extractStart > 0
                                 ? remaining(state_.extractStart, state_.bytesDone, state_.bytesTotal) : -1;
+        }
+        {
+            std::lock_guard<std::mutex> lk(updates_->mu);
+            v.update = updates_->state;
+            v.updateTag = updates_->release.tag;
         }
         v.busy = busy;
         v.cancelling = busy && state_.cancel;
@@ -247,6 +299,8 @@ public:
         if (a.install) install(true, false);
         if (a.recheck) install(true, true);
         if (a.pause) state_.cancel = true;
+        if (a.checkUpdate) lookForUpdate();
+        if (a.update) update_();
         if (a.openGame) openFolder(v.cfg.dataDir);
         if (a.openSaves) openFolder(paths_.saves(v.cfg));
         if (a.openLogs) openFolder(paths_.logs);
@@ -333,6 +387,32 @@ private:
 
     void checkElf() { v.elf = v.cfg.eboot.empty() ? 0 : isSupportedElf(v.cfg.eboot) ? 1 : -1; }
 
+    // Asks GitHub in the background; nothing is fetched or changed yet.
+    void lookForUpdate() {
+        {
+            std::lock_guard<std::mutex> lk(updates_->mu);
+            if (updates_->state == ui::Update::Checking) return;
+            updates_->state = ui::Update::Checking;
+        }
+        std::thread([u = updates_] {
+            std::optional<Release> found;
+            const bool answered = askGitHub(found);
+            std::lock_guard<std::mutex> lk(u->mu);
+            u->state = !answered ? ui::Update::Unreachable : found ? ui::Update::Ready : ui::Update::Latest;
+            u->release = found.value_or(Release{});
+        }).detach();
+    }
+
+    void update_() {
+        Release r;
+        {
+            std::lock_guard<std::mutex> lk(updates_->mu);
+            if (updates_->state != ui::Update::Ready) return;
+            r = updates_->release;
+        }
+        if (startUpdate(paths_, v.cfg, state_, r) && v.page == ui::Page::Problem) v.page = ui::Page::Home;
+    }
+
     void install(bool showScreen, bool recheck) {
         if (!startInstall(paths_, v.cfg, state_, recheck)) return;
         v.recheck = recheck || (v.status.checkPending && !v.status.discReady);
@@ -393,6 +473,7 @@ private:
     Paths paths_;
     State& state_;  // shared with detached workers: lives until exit
     std::shared_ptr<Probe> probe_;
+    std::shared_ptr<Updates> updates_;
     unsigned taken_ = 0;
     gfx::Image art_, logo_;
     unsigned seen_ = 0;  // State::finished
@@ -601,10 +682,11 @@ bool startInterface(HWND hwnd) {
 
 constexpr wchar_t kFolderProp[] = L"ImabikisoFolder";
 
-int run(HINSTANCE inst, const fs::path& dropped) {
+int run(HINSTANCE inst, const fs::path& dropped, bool afterUpdate) {
     // One window per launcher folder: a second start brings the first one forward.
-    const size_t folder = std::hash<std::wstring>()(Paths::fromExe().base.wstring());
-    CreateMutexW(nullptr, FALSE, (L"ImabikisoLauncher:" + std::to_wstring(folder)).c_str());
+    const fs::path base = Paths::fromExe().base;
+    size_t folder;
+    const HANDLE single = claimFolder(base, folder);
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         for (HWND other = nullptr; (other = FindWindowExW(nullptr, other, L"ImabikisoLauncher", nullptr)) != nullptr;) {
             if (GetPropW(other, kFolderProp) != (HANDLE)folder) continue;
@@ -614,8 +696,12 @@ int run(HINSTANCE inst, const fs::path& dropped) {
             return 0;
         }
     }
+    // The replaced launcher, just closing, may still hold its own file for a moment.
+    if (!cleanUpdate(base))
+        std::thread([base] { for (int i = 0; i < 20 && !cleanUpdate(base); ++i) Sleep(500); }).detach();
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     App& app = *new App;  // never destroyed: the process ends with _Exit
+    app.v.justUpdated = afterUpdate;
     g_app = &app;
     if (!dropped.empty()) app.use(dropped, 0);
     const auto& c = app.v.cfg;
@@ -662,7 +748,10 @@ int run(HINSTANCE inst, const fs::path& dropped) {
         if (g_quit) continue;
         if (IsIconic(g_hwnd)) app.update();
         else frame();
+        if (app.updated()) g_quit = true;
     }
+    const bool restart = app.updated();
+    app.finishUpdate();
     app.rememberWindow(g_hwnd, g_dpi);
     // Closing the process ends the installer's child processes (job object);
     // the installation resumes next time.
@@ -672,6 +761,19 @@ int run(HINSTANCE inst, const fs::path& dropped) {
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     gfx::shutdown();
+    if (restart) {  // the new launcher takes over
+        if (single) CloseHandle(single);
+        const fs::path exe = base / "ImabikisoLauncher.exe";
+        std::wstring cmd = L"\"" + exe.wstring() + L"\" --updated";
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, base.c_str(), &si, &pi)) {
+            AllowSetForegroundWindow(pi.dwProcessId);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+    }
     std::_Exit(0);  // workers may still be running: no static destructors under them
 }
 
@@ -748,6 +850,14 @@ int capture(HINSTANCE inst, const fs::path& dir, const fs::path& disc) {
         {"20-problem-crash", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Problem; v.err = Err::GameCrash; v.errDetail = "0xC0000005"; }},
         {"21-home-4k-200", 3840, 2160, 2, true, installed},
         {"31-home-whole-story", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.status.wholeStory = true; }},
+        {"32-home-update", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.status.wholeStory = true; v.update = ui::Update::Ready; v.updateTag = "beta-2"; }},
+        {"32-home-update-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.french = false; v.update = ui::Update::Ready; v.updateTag = "beta-2"; }},
+        {"32-home-update-small", 940, 540, 1, true, [&](ui::View& v) { installed(v); v.update = ui::Update::Ready; v.updateTag = "v1.0-beta.2"; }},
+        {"33-home-updating", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.busy = true; v.stage = Step::Update; v.progress = 0.43f; }},
+        {"34-home-updated", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.justUpdated = true; }},
+        {"35-settings-latest", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Settings; v.tab = ui::Tab::Install; v.update = ui::Update::Latest; }},
+        {"35-settings-update-en", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.french = false; v.page = ui::Page::Settings; v.tab = ui::Tab::Install; v.update = ui::Update::Ready; v.updateTag = "beta-2"; }},
+        {"36-problem-update", 1280, 720, 1, true, [&](ui::View& v) { installed(v); v.page = ui::Page::Problem; v.err = Err::UpdateFiles; v.errDetail = "D:\\Jeux\\Imabikisou\\imbk.exe"; }},
         {"22-home-ultrawide", 2560, 1080, 1, true, installed},
         {"23-home-small", 940, 540, 1, true, installed},
         {"24-home-4x3", 1200, 900, 1, true, installed},
@@ -799,7 +909,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     const std::wstring mode = argc > 1 ? argv[1] : L"";
-    if (mode == L"--install" || mode == L"--play") return headless(mode == L"--install");
+    if (mode == L"--install" || mode == L"--play" || mode == L"--update") return headless(mode);
     if (mode == L"--capture" && argc > 2) return capture(inst, argv[2], argc > 3 ? argv[3] : L"");
-    return run(inst, mode.rfind(L"--", 0) == 0 ? L"" : mode);  // a file dropped on the program itself
+    return run(inst, mode.rfind(L"--", 0) == 0 ? L"" : mode, mode == L"--updated");  // or a file dropped on the program itself
 }

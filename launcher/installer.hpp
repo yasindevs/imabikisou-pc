@@ -14,6 +14,8 @@
 
 namespace launcher {
 
+struct Release;  // update.hpp
+
 namespace fs = std::filesystem;
 
 using IniValues = std::map<std::string, std::string>;
@@ -33,6 +35,7 @@ struct Config {
     bool mute = false;
     bool subtitles = true; // in the game's videos, translated versions only
     bool fullscreen = false;
+    bool checkUpdates = true; // ask GitHub for a newer version at the start
     bool confirmCircle = false; // controllers: confirm on circle / B, as on Japanese consoles, instead of cross / A
     int windowW = 0, windowH = 0; // launcher window, in 96-dpi units; 0 = default
     bool windowMax = false;
@@ -75,7 +78,8 @@ struct Paths {
 
 // The parts of an installation, in order. What can need the player comes before
 // the long copy.
-enum class Step { None, Check, Fetch, Program, Extract, Language, Done };
+// `Update` stands alone: a new version of the launcher and what comes with it.
+enum class Step { None, Check, Fetch, Program, Extract, Language, Done, Update };
 
 // Why something stopped. The UI has a sentence for each; `State::error` keeps
 // the technical text for the log.
@@ -87,6 +91,7 @@ enum class Err {
     Extract,                                        // copying the disc
     NoRuntime, NoVulkan, Download, DownloadAltered, Unpack, DecryptTimeout, DecryptFailed, WrongElf, // the program
     LangFiles, Patch,                               // the translation
+    UpdateDownload, UpdateFiles,                    // a new version
     NotInstalled, NoGameExe, GameStart, GameCrash,  // playing
 };
 
@@ -101,13 +106,14 @@ struct State {
     Err err = Err::None;
     std::string errDetail;         // path or value the message talks about
     Step stage = Step::None;
-    std::uint64_t bytesDone = 0, bytesTotal = 0; // Fetch and Extract only
+    std::uint64_t bytesDone = 0, bytesTotal = 0; // Fetch, Extract and Update only
     double extractStart = 0;       // seconds, for the remaining time
     std::uint64_t bytesAtStart = 0;
     fs::path logFile;              // install.log, also receives every line
     std::atomic<bool> busy{false};
     std::atomic<bool> cancel{false};
     std::atomic<bool> gameRunning{false};
+    std::atomic<bool> updated{false};  // a new version is in place: this one has to give way
     std::atomic<unsigned> finished{0}; // workers that ended, so that even the shortest one is noticed
 
     void setStep(Step st, const std::string& s, float p = -1.f);
@@ -173,6 +179,10 @@ Space querySpace(const Paths& p, const Config& c, const DiscInfo& disc);
 bool startInstall(const Paths& p, const Config& c, State& s, bool recheck = false);
 // Prepares the language first when the shipped translation has changed.
 bool startPlay(const Paths& p, const Config& c, State& s);
+// Replaces the launcher and everything that came with it. The game data, the
+// saves and the settings are not touched; the translation is prepared again
+// when the game is started next.
+bool startUpdate(const Paths& p, const Config& c, State& s, const Release& r);
 
 // Helpers for the UI.
 std::string toUtf8(const std::wstring& w);

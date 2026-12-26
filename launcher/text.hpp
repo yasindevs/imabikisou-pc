@@ -156,6 +156,22 @@ namespace launcher {
       "Relit tout le jeu et remplace ce qui est abîmé. Dure quelques minutes.")                                       \
     X(VerifyStart, "Start", "Lancer")                                                                                 \
     X(Version, "Launcher %s", "Lanceur %s")                                                                           \
+    X(Updates, "Updates", "Mises à jour")                                                                             \
+    X(UpdateHave, "You have %s.", "Vous avez la %s.")                                                                 \
+    X(UpdateLatest, "You have %s, the latest version.", "Vous avez la %s, la version la plus récente.")               \
+    X(UpdateReady, "New version: %s. You have %s.",                                                                    \
+      "Nouvelle version\u00a0: %s. Vous avez la %s.")                                                                \
+    X(UpdateChecking, "Looking for a new version\u2026", "Recherche d’une nouvelle version\u2026")                  \
+    X(UpdateUnreachable, "GitHub did not answer. Try again later.", "GitHub ne répond pas. Réessayez plus tard.")     \
+    X(UpdateCheck, "Check now", "Rechercher")                                                                         \
+    X(UpdateNow, "Update", "Mettre à jour")                                                                           \
+    X(UpdateTo, "Update to %s", "Mettre à jour\u00a0: %s")                                                           \
+    X(UpdateRunning, "Updating\u2026 %s\u00a0%", "Mise à jour\u2026 %s\u00a0%")                                   \
+    X(UpdateDone, "Updated: %s.", "Mise à jour terminée\u00a0: %s.")                                                 \
+    X(UpdateStart, "Look for updates at the start", "Chercher les mises à jour au démarrage")                         \
+    X(UpdateStartHint, "Asks GitHub for the latest version. Nothing is installed without your click.",                \
+      "Demande à GitHub la dernière version. Rien ne s’installe sans votre clic.")                                    \
+    X(Cancel, "Cancel", "Annuler")                                                                                    \
                                                                                                                       \
     X(Retry, "Try again", "Réessayer")                                                                                \
     X(ChangeChoices, "Change my choices", "Modifier mes choix")                                                       \
