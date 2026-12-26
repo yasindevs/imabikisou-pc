@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 26 December 2026, beta 2. No dates are promised.
+As of 26 December 2026, beta 3. No dates are promised.
 
 ## Done
 
@@ -9,7 +9,7 @@ As of 26 December 2026, beta 2. No dates are promised.
 - The same in French, with accented letters.
 - English text wraps between words, and voiced lines are shown.
 - 16 save slots, automatic saves, and a question before a save is replaced.
-- A first download, beta 1, then beta 2 with the choices that could block the game repaired.
+- A first download, beta 1, then betas 2 and 3 with the choices that could block the game repaired.
 - Updates from the launcher, in one click.
 - PlayStation 5 and Xbox controllers, keyboard and mouse.
 - PC options in the game, full screen, Discord status.

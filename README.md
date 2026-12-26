@@ -7,7 +7,7 @@
 
 **A fan-made PC edition of a Japanese horror visual novel, in English and French.**
 
-Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-2)**
+Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-3)**
 
 [What's new](#whats-new-in-this-version) · [What you need](#what-you-need) · [Progress](#where-it-stands) · [Roadmap](docs/roadmap.md)
 
@@ -37,9 +37,13 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## What's new in this version
 
-*Beta 2, 26 December 2026.*
+*Beta 3, 26 December 2026.*
 
-- **Choices with hidden answers are repaired.** In a few choices, only one answer can be read and the others are question marks. A mouse click did nothing there, the lines ran off the screen, and stray pieces of letters could cover the text: it was easy to get stuck. Click a hidden line, or press Down, to see the next answer; click the red one to take it.
+- **You can go back up in the choices with hidden answers.** The original game only lets you go down, one answer after the other, and never back. Now you move freely with the keys, a controller or the mouse, read every answer, then take the red one.
+
+*Beta 2, the same day.*
+
+- **Choices with hidden answers are repaired.** In a few choices, only one answer can be read and the others are question marks. A mouse click did nothing there, the lines ran off the screen, and stray pieces of letters could cover the text: it was easy to get stuck.
 - **Updates from the launcher.** It tells you when a new version is out and installs it with one click. Saves and settings stay. Coming from beta 1, download this one by hand a last time.
 
 *Beta 1, the same day.* The October version of this page showed a prototype that reached the first classroom. It has since become the Enhanced Edition:
@@ -67,13 +71,13 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 ## Download
 
-**[Beta 2, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-2)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does nothing without your own disc image.
+**[Beta 3, 26 December 2026](https://github.com/yasindevs/imabikisou-pc/releases/tag/beta-3)**: `Imabikiso-Enhanced-Edition.zip`, 14 MB. It does nothing without your own disc image.
 
 1. Extract the whole zip into a folder.
 2. Start `ImabikisoLauncher.exe` and drop your `.iso` on its window.
 3. Press Install, wait a few minutes, choose the language, press Play.
 
-Already have beta 1? Extract the new zip over its folder: the saves stay, and only what changed is prepared again. From now on the launcher can do it for you.
+Already have beta 2? Open the launcher and click the update line. From beta 1, extract the new zip over its folder: the saves stay, and only what changed is prepared again.
 
 Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** nobody has played it from start to end yet, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yasindevs/imabikisou-pc/issues).
 
@@ -110,7 +114,7 @@ This is a human-directed project built with a lot of help from AI: **Claude** (A
 | [`translations/`](translations/) | An early sample of the English text, and the workflow |
 | [`docs/`](docs/) | Notes on the game's file formats |
 
-The launcher, `imbk` and the translation tools are those of beta 2. The code around the game (`native/`, `patches/`) is still behind the beta: the newest work there has not been published yet. The recompiled game code is never included.
+The launcher, `imbk` and the translation tools are those of beta 3. The code around the game (`native/`, `patches/`) is still behind the beta: the newest work there has not been published yet. The recompiled game code is never included.
 
 Build the tools with CMake 3.20+, a C++20 compiler and Ninja:
 
