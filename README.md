@@ -19,6 +19,8 @@ Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Do
 
 It is made by fans. It is not an official release, a remaster or a remake: the story, artwork, voices and music are the original ones.
 
+**It can be played from the opening to an ending.** One whole route has been finished on PC, in French. The story has several, and the others are being played now.
+
 ## What it adds
 
 - **English text.** The whole story script, the menus, the flowchart, the recaps, and subtitles for videos. Lines that the original only speaks aloud are also written on screen, in step with the voice.
@@ -89,7 +91,7 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 Already have beta 2, 3 or 4? Open the launcher and click the update line. From beta 1, extract the new zip over its folder: the saves stay, and only what changed is prepared again.
 
-Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** only one route has been played from the start to an ending, in French, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yassdevs/imabikisou-pc/issues), or [ask for help on Discord](https://discord.gg/dMC5RDDbz4).
+Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** one route has been played from the start to an ending, the others have not, and we only know of two PCs it has run on. Please [tell us what goes wrong](https://github.com/yassdevs/imabikisou-pc/issues), or [ask for help on Discord](https://discord.gg/dMC5RDDbz4).
 
 ## Where it stands
 
@@ -98,10 +100,11 @@ Windows may warn about an unknown publisher, because the programs are not signed
 The game runs, and it is still being tested. These figures are our own estimates, made the same way as in October: [how they are worked out](docs/roadmap.md#how-the-percentages-work).
 
 - **Translation:** all 19,018 entries of the story script have an English draft and a French one. Both were made by AI, and no person has read them all through. Expect odd phrasing and mistakes.
-- **Tested:** the opening, about three hours of play from the start, choices, menus, saving and loading. An automatic run has shown about a third of all the text without a crash since the last fix. **The game has not been played from start to end**, so later chapters may still freeze or show something wrong.
+- **Tested:** one whole route, from the opening to an ending, in French, with its choices, menus, saving and loading. An automatic run has shown about a third of all the text without a crash since the last fix. **The other routes and endings have not been played yet**, so they may still freeze or show something wrong. The English version has only been played in part.
 - **Known flaws:** the opening video skips a few frames, there are rare tiny gaps in the sound, and long flowchart titles are cut short.
 - **Picture:** the original 1280 × 720, scaled to your screen. Only the menu pictures that held Japanese words were redrawn, in English and French; nothing is upscaled.
-- **Not tried yet:** other PCs than the developer's, and an Xbox controller by hand (a PlayStation 5 controller was used, over Bluetooth).
+- **PCs:** it runs on the developer's and on a friend's. Reports from others are very welcome.
+- **Not tried yet:** an Xbox controller by hand (a PlayStation 5 controller was used, over Bluetooth).
 
 The [roadmap](docs/roadmap.md) lists what comes next.
 
