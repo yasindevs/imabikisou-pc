@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 26 December 2026, beta 4. No dates are promised.
+As of 27 December 2026, beta 5. No dates are promised.
 
 ## Done
 
@@ -11,7 +11,9 @@ As of 26 December 2026, beta 4. No dates are promised.
 - 16 save slots, automatic saves, and a question before a save is replaced.
 - A first download, beta 1, then betas 2 and 3 with the choices that could block the game repaired.
 - Updates from the launcher, in one click.
-- PlayStation 5 and Xbox controllers, keyboard and mouse.
+- PlayStation 5 and Xbox controllers, keyboard and mouse. Vibration since beta 5, not yet tried with a real controller.
+- Going back to the title screen or quitting from the game's menu.
+- One route played from the start to an ending, in French.
 - PC options in the game, full screen, Discord status.
 - A launcher that prepares the game from your own disc image, with nothing else to find.
 
@@ -22,7 +24,7 @@ As of 26 December 2026, beta 4. No dates are promised.
 
 ## Later
 
-- Playing every route to the end, and fixing what turns up. So far only some scenes have been tested.
+- Playing every route to the end, and fixing what turns up. So far one route has been played to an ending.
 - Reading the English and French texts through and correcting them.
 - Linux, most likely through Proton. Not tried yet.
 - Buttons you can remap freely, and PlayStation 5 controllers in the launcher.
@@ -39,7 +41,7 @@ They are planning estimates, judged by hand from what has been tested. They are 
 | Controls, saving, loading | 65% | 90% | 10% | Controllers, keyboard, mouse, 16 slots and automatic saves tested. No free remapping, and the mouse cannot point in a few screens. |
 | Sound | 55% | 75% | 15% | Crackling gone. A few gaps of 5 to 16 ms per minute remain. |
 | Videos | 70% | 85% | 15% | In step with the sound, with subtitles. The opening skips a few frames. |
-| Testing the whole game | 10% | 30% | 20% | About three hours of play from the start, choices and menus. An automatic run has shown about a third of the text. No route played from start to end. |
+| Testing the whole game | 10% | 30% | 20% | About three hours of play from the start, choices and menus. An automatic run has shown about a third of the text. One route played from the start to an ending, in French; the others have not been. |
 | English story, first draft | 0.17% | 100% | 10% | 19,018 of 19,018 entries drafted by AI. No person has read them all. |
 
 The total is the weighted average, rounded: **51%** in October, **76%** now. To update it, edit [`progress.json`](progress.json) and this table, then run `python tools/render_progress.py` (needs Pillow). The chart carries its date in its name: update the link in the README and delete the old picture.
