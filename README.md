@@ -9,7 +9,7 @@
 
 Windows · Bring your own disc · Unofficial · Estimated progress: 76% · **[Download the beta](https://github.com/yassdevs/imabikisou-pc/releases/tag/beta-5)**
 
-[What's new](#whats-new-in-this-version) · [What you need](#what-you-need) · [Progress](#where-it-stands) · [Roadmap](docs/roadmap.md)
+[What's new](#whats-new-in-this-version) · [What you need](#what-you-need) · [Progress](#where-it-stands) · [Roadmap](docs/roadmap.md) · [Discord](https://discord.gg/dMC5RDDbz4)
 
 </div>
 
@@ -89,7 +89,7 @@ It is made by fans. It is not an official release, a remaster or a remake: the s
 
 Already have beta 2, 3 or 4? Open the launcher and click the update line. From beta 1, extract the new zip over its folder: the saves stay, and only what changed is prepared again.
 
-Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** only one route has been played from the start to an ending, in French, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yassdevs/imabikisou-pc/issues).
+Windows may warn about an unknown publisher, because the programs are not signed. **This is a beta:** only one route has been played from the start to an ending, in French, and it has only run on the developer's PC. Please [tell us what goes wrong](https://github.com/yassdevs/imabikisou-pc/issues), or [ask for help on Discord](https://discord.gg/dMC5RDDbz4).
 
 ## Where it stands
 
